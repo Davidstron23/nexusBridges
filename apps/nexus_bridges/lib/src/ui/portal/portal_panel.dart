@@ -473,6 +473,7 @@ class _PortalRowState extends State<_PortalRow> {
           ),
         ),
         child: Stack(
+          alignment: Alignment.center,
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),

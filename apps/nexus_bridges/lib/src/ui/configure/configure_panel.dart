@@ -248,7 +248,7 @@ class _ConfigurePanelState extends State<ConfigurePanel>
   late final Animation<double> _subCurve = CurvedAnimation(
     parent: _sub,
     curve: labEaseOut,
-    reverseCurve: labEaseOut,
+    reverseCurve: labEaseOut.flipped,
   );
   final TextEditingController _alias = TextEditingController();
   final FocusNode _aliasFocus = FocusNode(debugLabel: 'alias');

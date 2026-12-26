@@ -195,7 +195,11 @@ class _Entrance extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final eased = animation.drive(CurveTween(curve: _labEaseOut));
+    final eased = CurvedAnimation(
+      parent: animation,
+      curve: _labEaseOut,
+      reverseCurve: _labEaseOut.flipped,
+    );
     return FadeTransition(
       opacity: eased,
       child: ScaleTransition(

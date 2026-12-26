@@ -10,6 +10,7 @@ import 'src/l10n/app_strings.dart';
 import 'src/ui/attention.dart';
 import 'src/ui/foreground_arming.dart';
 import 'src/ui/home_screen.dart';
+import 'src/ui/modal/still_backdrop.dart';
 import 'src/ui/network_prompt_dialog.dart';
 import 'src/ui/pairing_dialogs.dart';
 import 'src/ui/settings/settings_controller.dart';
@@ -194,11 +195,13 @@ class _NexusBridgesAppState extends State<NexusBridgesApp>
         controller: widget.controller,
         child: PairingHost(
           controller: widget.controller,
-          child: HomeScreen(
-            widget.controller,
-            settings: _settings,
-            attention: _attention,
-            neutralFocus: _neutralFocus,
+          child: StillBackdrop(
+            child: HomeScreen(
+              widget.controller,
+              settings: _settings,
+              attention: _attention,
+              neutralFocus: _neutralFocus,
+            ),
           ),
         ),
       ),

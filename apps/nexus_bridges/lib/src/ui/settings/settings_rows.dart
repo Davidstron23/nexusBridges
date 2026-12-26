@@ -89,13 +89,13 @@ class _SettingsRowListState<T> extends State<SettingsRowList<T>> {
     return SettingsWell(
       child: Column(
         children: [
-          for (var i = 0; i < _entries.length; i++)
+          for (final (i, entry) in _entries.indexed)
             _RowShell(
-              key: _entries[i].key,
-              fresh: _entries[i].fresh,
-              leaving: _entries[i].leaving,
-              onGone: () => _gone(_entries[i]),
-              child: widget.rowBuilder(context, _entries[i].item, i),
+              key: entry.key,
+              fresh: entry.fresh,
+              leaving: entry.leaving,
+              onGone: () => _gone(entry),
+              child: widget.rowBuilder(context, entry.item, i),
             ),
         ],
       ),

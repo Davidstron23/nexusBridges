@@ -10,6 +10,7 @@ import 'package:nexus_bridges/src/ui/configure/configure_sections.dart';
 import 'package:nexus_bridges/src/ui/configure/share_rows.dart';
 import 'package:nexus_bridges/src/ui/destination/folder_navigator.dart';
 import 'package:nexus_bridges/src/ui/queue_card.dart';
+import 'package:nexus_bridges/src/ui/settings/settings_screen.dart';
 import 'package:nexus_bridges/src/ui/theme/tokens.dart';
 import 'package:nexus_bridges_core/nexus_bridges_core.dart';
 
@@ -167,6 +168,23 @@ void main() {
       );
       return controller;
     }
+
+    testWidgets('[$code] a double click on close does not reach the screen '
+        'underneath', (tester) async {
+      await pump(tester, _state());
+      await _openFromRow(tester, strings);
+      final at = tester.getCenter(
+        _inPanel(find.byTooltip(strings.closeButton)).first,
+      );
+
+      await tester.tapAt(at);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tapAt(at);
+      await _settle(tester);
+
+      expect(_panel, findsNothing);
+      expect(find.byType(SettingsScreen), findsNothing);
+    });
 
     group('[$code] E770 Configure opens with its sections (RF-427)', () {
       testWidgets('it opens in the real tree of the app', (tester) async {
