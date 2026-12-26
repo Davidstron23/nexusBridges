@@ -8,6 +8,45 @@ permissions:
   contents: read
 
 jobs:
+  core:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version-file: apps/nexus_bridges/pubspec.yaml
+
+      - run: flutter pub get
+
+      - name: Test nexus_bridges_core
+        run: dart test --total-shards 4 --shard-index ${{ matrix.shard }}
+        working-directory: packages/nexus_bridges_core
+
+  app:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version-file: apps/nexus_bridges/pubspec.yaml
+
+      - run: flutter pub get
+
+      - name: Test the app
+        run: flutter test
+        working-directory: apps/nexus_bridges
+
   build:
     runs-on: windows-latest
     steps:
@@ -27,16 +66,6 @@ jobs:
           if ($pubspec -notmatch '(?m)^version:\s*(\d+\.\d+\.\d+)') { throw 'No version in pubspec.yaml' }
           $expected = "v$($Matches[1])"
           if ($env:GITHUB_REF_NAME -ne $expected) { throw "Tag $env:GITHUB_REF_NAME does not match $expected" }
-
-      - run: flutter pub get
-
-      - name: Test nexus_bridges_core
-        run: dart test
-        working-directory: packages/nexus_bridges_core
-
-      - name: Test the app
-        run: flutter test
-        working-directory: apps/nexus_bridges
 
       - name: Install Inno Setup
         run: choco install innosetup -y
@@ -74,7 +103,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [core, app, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
