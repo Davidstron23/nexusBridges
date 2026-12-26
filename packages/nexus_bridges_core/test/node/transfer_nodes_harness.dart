@@ -513,8 +513,10 @@ Future<(TransferNode, TransferNode)> transferNodes({
 
 Future<void> meet(TransferNode a, TransferNode b) async {
   for (var attempt = 0; attempt < 5; attempt++) {
-    await a.node.rescan();
-    await b.node.rescan();
+    await withQuickScan(a.port, () async {
+      await a.node.rescan();
+      await b.node.rescan();
+    });
     final watch = Stopwatch()..start();
     while (watch.elapsed < scaled(const Duration(seconds: 3))) {
       if (a.entryOf(b.fingerprint)?.visible == true &&

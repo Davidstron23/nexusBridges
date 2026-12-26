@@ -324,8 +324,10 @@ Future<void> startTogether(
 Future<void> meet(PairingNode a, PairingNode b) async {
   for (var attempt = 0; attempt < 5; attempt++) {
     if (attempt > 0 && a.sees(b) && b.sees(a)) break;
-    await a.node.rescan();
-    await b.node.rescan();
+    await withQuickScan(a.port, () async {
+      await a.node.rescan();
+      await b.node.rescan();
+    });
     final watch = Stopwatch()..start();
     while (watch.elapsed < scaled(const Duration(seconds: 3)) &&
         !(a.sees(b) && b.sees(a))) {

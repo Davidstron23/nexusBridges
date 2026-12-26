@@ -383,8 +383,10 @@ Future<(TestNode, TestNode)> twoNodes({
 
 Future<void> meet(TestNode a, TestNode b) async {
   for (var attempt = 0; attempt < 5; attempt++) {
-    await a.inZone(() => a.node.rescan());
-    if (!b.sees(a)) await b.inZone(() => b.node.rescan());
+    await withQuickScan(a.port, () async {
+      await a.inZone(() => a.node.rescan());
+      if (!b.sees(a)) await b.inZone(() => b.node.rescan());
+    });
     final stopwatch = Stopwatch()..start();
     while (stopwatch.elapsed < scaled(const Duration(seconds: 3))) {
       if (a.sees(b) && b.sees(a)) return;
