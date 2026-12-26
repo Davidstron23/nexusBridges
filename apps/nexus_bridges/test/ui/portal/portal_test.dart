@@ -6,6 +6,7 @@ import 'package:nexus_bridges/src/drop/drop_events.dart';
 import 'package:nexus_bridges/src/l10n/app_strings.dart';
 import 'package:nexus_bridges/src/ui/destination/destination_menu.dart';
 import 'package:nexus_bridges/src/ui/diagram/flow_painter.dart';
+import 'package:nexus_bridges/src/ui/icons/glyphs.dart';
 import 'package:nexus_bridges/src/ui/portal/portal_controller.dart';
 import 'package:nexus_bridges/src/ui/portal/portal_panel.dart';
 import 'package:nexus_bridges/src/ui/theme/tokens.dart';
@@ -403,6 +404,36 @@ void main() {
         await _holdOnFolder(tester, events, strings.portalBack(mineName));
         expect(_inPanel(find.text(home)), findsOneWidget);
         expect(controller.sendPathsCalls, isEmpty);
+        events.add(const DropLeave());
+        await tester.pump();
+      });
+
+      testWidgets('every row centres its icon and its text', (tester) async {
+        final (_, events) = await pumpWithRoots(tester);
+        await _hold(tester, events, discOf(tester, mineFp));
+        await _settlePanel(tester);
+
+        void expectCentred(String label) {
+          final row = tester.getCenter(_rowBox(label)).dy;
+          final glyph = find
+              .descendant(of: _rowBox(label), matching: find.byType(GlyphIcon))
+              .first;
+          expect(
+            tester.getCenter(_inPanel(find.text(label))).dy,
+            moreOrLessEquals(row, epsilon: 0.5),
+            reason: label,
+          );
+          expect(
+            tester.getCenter(glyph).dy,
+            moreOrLessEquals(row, epsilon: 0.5),
+            reason: label,
+          );
+        }
+
+        expectCentred('Documentos');
+        await _holdOnFolder(tester, events, 'Documentos');
+        expectCentred(strings.portalHereIn('Documentos'));
+        expectCentred('fotos');
         events.add(const DropLeave());
         await tester.pump();
       });

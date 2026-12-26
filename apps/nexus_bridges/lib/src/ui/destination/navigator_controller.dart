@@ -159,6 +159,7 @@ final class FolderNavigatorController extends ChangeNotifier {
 
   void createVirtual(String name) {
     if (!canCreateFolder || validateNewFolder(name) != null) return;
+    _generation++;
     _stack = [..._stack, NavLevel(name: name, folders: const [], isNew: true)];
     _status = NavStatus.idle;
     _notify();

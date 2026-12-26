@@ -750,6 +750,13 @@ final class AppStringsEs implements AppStrings {
       'pendiente no se enviará.';
 
   @override
+  String get closeAfterSendTitle => 'El envío ha terminado';
+
+  @override
+  String get closeAfterSendBody =>
+      'Ya no hay nada en curso. Cerrar la app no cortará ningún envío.';
+
+  @override
   String get keepOpenButton => 'No cerrar';
 
   @override
@@ -1441,7 +1448,7 @@ final class AppStringsEs implements AppStrings {
   String historyItems(int n) => '$n elementos';
 
   @override
-  String historyFirstAndMore(String name, int n) => '${n}ame y $n más';
+  String historyFirstAndMore(String name, int n) => '$name y $n más';
 
   @override
   String historyDelivered(int d, int n) => 'entregados $d de $n';

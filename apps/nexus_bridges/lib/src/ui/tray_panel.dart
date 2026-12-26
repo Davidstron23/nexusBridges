@@ -44,6 +44,7 @@ class _TrayHostState extends State<TrayHost>
   late final CurvedAnimation _eased = CurvedAnimation(
     parent: _motion,
     curve: labEaseOut,
+    reverseCurve: labEaseOut.flipped,
   );
   List<TrayItemView> _shown = const [];
   bool _reduceMotion = false;

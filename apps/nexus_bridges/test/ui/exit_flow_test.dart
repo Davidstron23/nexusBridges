@@ -8,6 +8,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nexus_bridges/main.dart';
 import 'package:nexus_bridges/src/l10n/app_strings.dart';
+import 'package:nexus_bridges/src/ui/armed.dart';
 import 'package:nexus_bridges/src/ui/exit_flow.dart';
 import 'package:nexus_bridges/src/ui/format.dart';
 import 'package:nexus_bridges/src/ui/icons/device_disc.dart';
@@ -275,6 +276,42 @@ void main() {
       expect(answer.result, isTrue);
       await answer.done;
     });
+  });
+
+  group('the close button changes under the pointer', () {
+    for (final (name, from, to) in [
+      ('the send ends', _sending, _idle),
+      ('another transfer starts', _idle, _sending),
+    ]) {
+      testWidgets('$name: a click right after does nothing', (tester) async {
+        final key = await _pumpHost(tester);
+        final strings = stringsFor('en');
+        final controller = FakeAppController(state: _sending);
+        final answer = _Pending(
+          confirmCloseDuringTransfer(key.currentContext!, controller),
+        );
+        await tester.pumpAndSettle();
+        if (from != _sending) {
+          controller.emit(from);
+          await tester.pump(dialogActivationDelay);
+          await tester.pumpAndSettle();
+        }
+
+        controller.emit(to);
+        await tester.pump();
+        final label = to.transferInProgress
+            ? strings.closeAndCancelButton
+            : strings.closeButton;
+        await _tapAndSettle(tester, label);
+        expect(answer.finished, isFalse);
+        expect(find.byType(NbModal), findsOneWidget);
+
+        await tester.pump(dialogActivationDelay);
+        await _tapAndSettle(tester, label);
+        expect(answer.result, isTrue);
+        await answer.done;
+      });
+    }
   });
 
   group('E251: handleExitRequest (RF-185, D-10)', () {
@@ -1262,6 +1299,27 @@ void main() {
       expect(transferOf(tester), before);
       expect(shown(tester), formatPercent(61, 'en'));
       await finish(tester, answer);
+    });
+
+    testWidgets('once the send ends while open, the texts say so and nothing '
+        'closes by itself', (tester) async {
+      final (controller, answer) = await open(tester, uploading());
+      final strings = stringsFor('en');
+
+      controller.emit(const NodeState());
+      await tester.pump();
+
+      expect(find.byType(NbModal), findsOneWidget);
+      expect(answer.finished, isFalse);
+      expect(find.text(strings.closeDuringTransferTitle), findsNothing);
+      expect(find.text(strings.closeDuringTransferBody), findsNothing);
+      expect(find.text(strings.closeAndCancelButton), findsNothing);
+      expect(find.text('The send has ended'), findsOneWidget);
+      expect(bar(), findsNothing);
+      expect(find.text(strings.keepOpenButton), findsOneWidget);
+      await tester.pump(dialogActivationDelay);
+      await _tapAndSettle(tester, strings.closeButton);
+      expect(answer.result, isTrue);
     });
 
     testWidgets('with no send to show at first, there are the two discs '

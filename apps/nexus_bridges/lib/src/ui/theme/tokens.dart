@@ -710,7 +710,10 @@ final class NbColors extends ThemeExtension<NbColors> {
         other.buttonHighlightHover,
         t,
       )!,
-      headingWeight: lerpDouble(headingWeight, other.headingWeight, t)!,
+      headingWeight:
+          (lerpDouble(headingWeight, other.headingWeight, t)! / 10)
+              .roundToDouble() *
+          10,
       menuSurface: Color.lerp(menuSurface, other.menuSurface, t)!,
       menuBorder: Color.lerp(menuBorder, other.menuBorder, t)!,
       menuShadow: BoxShadow.lerpList(menuShadow, other.menuShadow, t)!,

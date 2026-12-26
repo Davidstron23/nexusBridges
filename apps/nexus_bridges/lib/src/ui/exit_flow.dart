@@ -113,6 +113,10 @@ class _ExitView extends StatefulWidget {
 
 class _ExitViewState extends State<_ExitView> with ArmingState<_ExitView> {
   _ExitData? _data;
+  late bool _ended;
+
+  bool get _transferEnded =>
+      widget.controller.state?.transferInProgress == false;
 
   @override
   bool get coverOnly => true;
@@ -121,6 +125,7 @@ class _ExitViewState extends State<_ExitView> with ArmingState<_ExitView> {
   void initState() {
     super.initState();
     _data = _exitDataOf(widget.controller.state);
+    _ended = _transferEnded;
     widget.controller.addListener(_onController);
   }
 
@@ -142,14 +147,21 @@ class _ExitViewState extends State<_ExitView> with ArmingState<_ExitView> {
 
   void _onController() {
     final next = _exitDataOf(widget.controller.state);
-    if (next == null || !mounted) return;
-    setState(() => _data = next);
+    if (!mounted) return;
+    setState(() {
+      _data = next ?? _data;
+      if (_ended != _transferEnded) {
+        _ended = _transferEnded;
+        rearm();
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final strings = AppStringsDelegate.of(context);
     final data = _data;
+    final ended = _ended;
     return ModalView(
       stage: Column(
         mainAxisSize: MainAxisSize.min,
@@ -158,17 +170,21 @@ class _ExitViewState extends State<_ExitView> with ArmingState<_ExitView> {
             scene: StageScene.exit,
             input: StageInput(transfer: data?.transfer),
           ),
-          if (data != null)
+          if (data != null && !ended)
             Padding(
               padding: const EdgeInsets.only(top: 4, bottom: 16),
               child: _ExitBar(progress: data.progress),
             ),
         ],
       ),
-      title: strings.closeDuringTransferTitle,
+      title: ended
+          ? strings.closeAfterSendTitle
+          : strings.closeDuringTransferTitle,
       body: [
         ModalLead(
-          text: widget.controller.state?.queues?.finished == false
+          text: ended
+              ? strings.closeAfterSendBody
+              : widget.controller.state?.queues?.finished == false
               ? strings.closeWithQueuesBody
               : strings.closeDuringTransferBody,
         ),
@@ -180,7 +196,7 @@ class _ExitViewState extends State<_ExitView> with ArmingState<_ExitView> {
           onPressed: armed ? () => closeOwnRoute(context, false) : null,
         ),
         ModalButton(
-          label: strings.closeAndCancelButton,
+          label: ended ? strings.closeButton : strings.closeAndCancelButton,
           kind: ModalButtonKind.negativeQuiet,
           onPressed: armed ? () => closeOwnRoute(context, true) : null,
         ),

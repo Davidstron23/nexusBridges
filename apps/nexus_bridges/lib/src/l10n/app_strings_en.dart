@@ -737,6 +737,13 @@ final class AppStringsEn implements AppStrings {
       'still waiting will not be sent.';
 
   @override
+  String get closeAfterSendTitle => 'The send has ended';
+
+  @override
+  String get closeAfterSendBody =>
+      'Nothing is in progress now. Closing the app will not cut any send.';
+
+  @override
   String get keepOpenButton => 'Keep open';
 
   @override
@@ -1418,7 +1425,7 @@ final class AppStringsEn implements AppStrings {
   String historyItems(int n) => '$n items';
 
   @override
-  String historyFirstAndMore(String name, int n) => '${n}ame and $n more';
+  String historyFirstAndMore(String name, int n) => '$name and $n more';
 
   @override
   String historyDelivered(int d, int n) => '$d of $n delivered';

@@ -1267,6 +1267,36 @@ void main() {
         expect(find.text(strings.navWillBeCreated), findsOneWidget);
       });
 
+      testWidgets('a listing that arrives after the new folder is dropped, '
+          'so what is shown is the destination', (tester) async {
+        final controller = FakeAppController(state: destinationState());
+        final navigator = await pumpNavigator(tester, controller);
+        final late = Completer<RemoteListing>();
+        controller.foldersResult = (_, _, _) => late.future;
+
+        await _enter(tester, 'Fotos');
+        await tester.enterText(field(), 'prueba-007');
+        await tester.tap(find.text(strings.navCreate));
+        await settleNav(tester);
+        late.complete(
+          const RemoteFolders(['2026'], more: false, partial: false),
+        );
+        await settleNav(tester);
+
+        expect(navigator.stack.map((level) => level.name).skip(2), [
+          'prueba-007',
+        ]);
+        expect(navigator.status, NavStatus.idle);
+        expect(navigator.current?.path, isEmpty);
+        expect(navigator.current?.newFolder, 'prueba-007');
+        expect(find.text(strings.navWillBeCreated), findsOneWidget);
+        expect(find.text('2026'), findsNothing);
+        expect(
+          _richText(strings.navIn('prueba-007'), within: _navigator),
+          findsOneWidget,
+        );
+      });
+
       testWidgets('inside the real menu the name field can be opened', (
         tester,
       ) async {
