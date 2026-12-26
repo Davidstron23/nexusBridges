@@ -4,7 +4,7 @@ import 'package:ffi/ffi.dart';
 
 import 'hashing.dart' show Sha256Stream;
 
-const int _hashChunkBytes = 1048576;
+const int _hashChunkBytes = 65536;
 const int _digestBytes = 32;
 
 typedef _OpenProviderNative = Int32 Function(
@@ -161,7 +161,7 @@ final class _WindowsSha256 implements Sha256Stream {
       return _WindowsSha256._(
         cng,
         handle.value,
-        calloc<Uint8>(_hashChunkBytes),
+        malloc<Uint8>(_hashChunkBytes),
       );
     } finally {
       calloc.free(handle);
@@ -226,6 +226,6 @@ final class _WindowsSha256 implements Sha256Stream {
     try {
       _cng.destroyHash(_hash);
     } catch (_) {}
-    calloc.free(_buffer);
+    malloc.free(_buffer);
   }
 }

@@ -56,6 +56,8 @@ HANDLE openExclusively(String path) => using((arena) {
 
 const int mib = 1048576;
 
+const int nativeBuffer = 65536;
+
 String? digestInChunks(Sha256Stream digest, Uint8List bytes, int chunk) {
   for (var offset = 0; offset < bytes.length; offset += chunk) {
     final end = min(offset + chunk, bytes.length);
@@ -230,12 +232,39 @@ void main() {
       });
     }
 
-    test('a single add bigger than the 1 MiB native buffer is hashed '
+    test('a single add bigger than the 64 KiB native buffer is hashed '
         'whole', () {
       final bytes = randomBytes(3 * mib + 5, 1931);
       final digest = windowsDigest()..add(bytes);
 
       expect(digest.close(), sha256.convert(bytes).toString());
+    });
+
+    test('adds of growing and shrinking sizes around the 64 KiB native buffer '
+        'are hashed like sha256.convert', () {
+      for (final sizes in [
+        [0],
+        [nativeBuffer - 1],
+        [nativeBuffer],
+        [nativeBuffer + 1],
+        [3 * nativeBuffer],
+        [10, 0, nativeBuffer - 1, 5, nativeBuffer, 2 * nativeBuffer + 7, 1],
+      ]) {
+        final total = sizes.fold(0, (a, b) => a + b);
+        final bytes = randomBytes(total, 1934 + total);
+        final digest = windowsDigest();
+        var offset = 0;
+        for (final size in sizes) {
+          digest.add(Uint8List.sublistView(bytes, offset, offset + size));
+          offset += size;
+        }
+
+        expect(
+          digest.close(),
+          sha256.convert(bytes).toString(),
+          reason: '$sizes',
+        );
+      }
     });
 
     test('startSha256 gives a lower case hexadecimal digest of 64 '

@@ -102,6 +102,8 @@ final class _OutSession {
 
   final Set<Future<Object?>> cancels = {};
 
+  bool rateLimited = false;
+
   FolderPlanJob? planJob;
 
   FolderPlan? plan;
@@ -792,12 +794,11 @@ final class TransferSender {
       await _sendManifest(session, permit);
       return;
     }
-    _finish(
-      session,
-      status == 200 || status == 202
-          ? TransferOutcome.noContact
-          : offerOutcome(status, json),
-    );
+    if (status == 200 || status == 202) {
+      _finish(session, TransferOutcome.noContact);
+    } else {
+      _refused(session, status, json);
+    }
   }
 
   Future<void> _sendManifest(_OutSession session, String permit) async {
@@ -840,12 +841,11 @@ final class TransferSender {
           await _awaitDecision(session, id, picker: state.picker ?? false);
           return;
         }
-        _finish(
-          session,
-          status == 200 || status == 202
-              ? TransferOutcome.noContact
-              : offerOutcome(status, json ?? const <String, Object?>{}),
-        );
+        if (status == 200 || status == 202) {
+          _finish(session, TransferOutcome.noContact);
+        } else {
+          _refused(session, status, json ?? const <String, Object?>{});
+        }
       case StreamPostFailed():
         await _pause(session, _unpairNoticeGrace);
         if (session.done) return;
@@ -858,6 +858,11 @@ final class TransferSender {
         );
         _finish(session, TransferOutcome.noContact);
     }
+  }
+
+  void _refused(_OutSession session, int status, Map<String, Object?> json) {
+    session.rateLimited = status == 429 && json['error'] == 'rate_limited';
+    _finish(session, offerOutcome(status, json));
   }
 
   Future<void> _entryProblem(_OutSession session, int entry) async {
@@ -979,12 +984,11 @@ final class TransferSender {
       await _awaitDecision(session, id, picker: state.picker ?? false);
       return;
     }
-    _finish(
-      session,
-      status == 200 || status == 202
-          ? TransferOutcome.noContact
-          : offerOutcome(status, json),
-    );
+    if (status == 200 || status == 202) {
+      _finish(session, TransferOutcome.noContact);
+    } else {
+      _refused(session, status, json);
+    }
   }
 
   Future<void> _awaitDecision(
@@ -1418,6 +1422,7 @@ final class TransferSender {
           : visibleFileName(session.problemPath!),
       size: session.size,
       destination: session.destination?.label,
+      rateLimited: session.rateLimited,
     );
     _lastSent = result;
     _onResult?.call(result);

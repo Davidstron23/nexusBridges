@@ -148,7 +148,7 @@ void main() {
       expect(Limits.announceInterval, const Duration(seconds: 10));
       expect(Limits.expireAfter, const Duration(seconds: 30));
       expect(Limits.rescanHintAfter, const Duration(seconds: 15));
-      expect(Limits.scanConcurrency, 32);
+      expect(Limits.scanConcurrency, 128);
       expect(Limits.scanConnectTimeout, const Duration(milliseconds: 1500));
       expect(Limits.maxPendingHandshakesPerIp, 8);
       expect(Limits.maxPendingHandshakes, 128);

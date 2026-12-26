@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:nexus_bridges_core/src/outbox/outbox.dart';
+import 'package:nexus_bridges_core/src/outbox/pace.dart';
 import 'package:nexus_bridges_core/src/protocol/protocol.dart' show Limits;
 import 'package:nexus_bridges_core/src/transfer/transfer.dart'
     show ReceiveFolderDestination, TransferOutcome;
@@ -716,25 +717,189 @@ void main() {
     });
   });
 
-  group('the gap between items (F10)', () {
-    test('the default gap is 200 ms', () {
-      h = Harness();
-      expect(Limits.queueElementGap, const Duration(milliseconds: 200));
-    });
+  group('the pace between items (F10)', () {
+    SendPace oneAnHour() =>
+        SendPace(window: const Duration(hours: 1), burst: 1, perWindow: 1);
 
-    test('the next item waits for the gap after a finished one', () async {
-      h = Harness(
-        probes: {inA: file(1), inB: file(1)},
-        gap: const Duration(hours: 1),
-      );
+    Future<void> startPaused() async {
+      h = Harness(probes: {inA: file(1), inB: file(1)}, pace: oneAnHour());
       await h.submit([inA, inB]);
       await finishNext(h, TransferOutcome.saved);
       await settle();
       expect(h.sender.paths, [inA]);
       expect(h.item('b.txt').state, QueueItemState.pending);
       expect(h.queues.active, isTrue);
+    }
+
+    test('with room left the next item starts at once', () async {
+      h = Harness(probes: {inA: file(1), inB: file(1)});
+      await h.submit([inA, inB]);
+      await finishNext(h, TransferOutcome.saved);
+      await settle();
+      expect(h.sender.paths, [inA, inB]);
+    });
+
+    test('a single item waiting for room shows and can be cancelled', () async {
+      h = Harness(probes: {inA: file(1), inB: file(1)}, pace: oneAnHour());
+      await h.submit([inA]);
+      expect(h.queues.view, isNull);
+      await finishNext(h, TransferOutcome.saved);
+      await until(() => !h.queues.active);
+      await h.submit([inB]);
+      expect(h.item('b.txt').state, QueueItemState.pending);
+      h.queues.cancelAll();
+      await until(() => !h.queues.active);
+      expect(h.sender.paths, [inA]);
+      expect(h.item('b.txt').outcome, TransferOutcome.cancelledHere);
+    });
+
+    test('without room the next item waits and close ends the wait', () async {
+      await startPaused();
       await h.queues.close().timeout(const Duration(seconds: 5));
       await settle();
+      expect(h.sender.paths, [inA]);
+    });
+
+    test('cancelAll ends the wait and frees the queue', () async {
+      await startPaused();
+      h.queues.cancelAll();
+      await until(() => !h.queues.active);
+      expect(h.sender.paths, [inA]);
+      expect(h.item('b.txt').outcome, TransferOutcome.cancelledHere);
+    });
+
+    test('stopFor ends the wait and frees the queue', () async {
+      await startPaused();
+      h.queues.stopFor(peerB, TransferOutcome.unpaired);
+      await until(() => !h.queues.active);
+      expect(h.sender.paths, [inA]);
+      expect(h.item('b.txt').outcome, TransferOutcome.unpaired);
+    });
+
+    test('removing the last pending item ends the wait', () async {
+      await startPaused();
+      h.queues.removeItem(h.item('b.txt').id);
+      await until(() => !h.queues.active);
+      expect(h.sender.paths, [inA]);
+    });
+
+    test(
+      'a new selection also waits for room, another peer does not',
+      () async {
+        h = Harness(probes: {inA: file(1), inB: file(1)}, pace: oneAnHour());
+        await h.submit([inA]);
+        await finishNext(h, TransferOutcome.saved);
+        await until(() => !h.queues.active);
+        await h.submit([inB]);
+        await settle();
+        expect(h.sender.paths, [inA]);
+        h.queues.cancelAll();
+        await until(() => !h.queues.active);
+        await h.submit([inB], fingerprint: peerC);
+        await until(() => h.sender.busy);
+        expect(h.sender.paths, [inA, inB]);
+      },
+    );
+  });
+
+  group('an item refused by rate (429)', () {
+    var now = Duration.zero;
+
+    SendPace pace({
+      Duration delay = const Duration(milliseconds: 10),
+      int retries = 2,
+    }) => SendPace(clock: () => now, retryDelay: delay, maxRetries: retries);
+
+    Future<void> start(List<String> paths, SendPace pace) async {
+      h = Harness(probes: {inA: file(1), inB: file(1)}, pace: pace);
+      await h.submit(paths);
+      h.sender.refuse();
+      await settle();
+    }
+
+    Future<void> resume() async {
+      now += const Duration(hours: 1);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      await until(() => h.sender.busy);
+    }
+
+    test('waits for the clock and sends the same item again', () async {
+      await start([inA, inB], pace(delay: const Duration(minutes: 1)));
+      expect(h.sender.paths, [inA]);
+      expect(h.item('A.TXT').state, QueueItemState.pending);
+      expect(h.queues.active, isTrue);
+      now += const Duration(seconds: 59);
+      await settle();
+      expect(h.sender.paths, [inA]);
+      h.queues.cancelAll();
+      await until(() => !h.queues.active);
+    });
+
+    test('ends with every item sent once it is accepted', () async {
+      await start([inA, inB], pace());
+      await resume();
+      await finishNext(h, TransferOutcome.saved);
+      await finishNext(h, TransferOutcome.saved);
+      await until(() => !h.queues.active);
+      expect(h.sender.paths, [inA, inA, inB]);
+      expect(h.queues.view!.delivered, 2);
+      expect(h.queues.view!.total, 2);
+    });
+
+    test('stops after the maximum of retries in a row', () async {
+      await start([inA, inB], pace());
+      for (var i = 0; i < 2; i++) {
+        await resume();
+        h.sender.refuse();
+        await settle();
+      }
+      await until(() => !h.queues.active);
+      expect(h.sender.paths, [inA, inA, inA]);
+      expect(h.item('A.TXT').outcome, TransferOutcome.busy);
+      expect(h.item('b.txt').state, QueueItemState.notSent);
+      expect(h.item('b.txt').outcome, TransferOutcome.busy);
+    });
+
+    test('an accepted item resets the count of retries', () async {
+      await start([inA, inB], pace(retries: 1));
+      await resume();
+      await finishNext(h, TransferOutcome.saved);
+      await until(() => h.sender.busy);
+      h.sender.refuse();
+      await settle();
+      await resume();
+      await finishNext(h, TransferOutcome.saved);
+      await until(() => !h.queues.active);
+      expect(h.queues.view!.delivered, 2);
+    });
+
+    test('a busy answer that is not a rate refusal is not retried', () async {
+      h = Harness(probes: {inA: file(1), inB: file(1)}, pace: pace());
+      await h.submit([inA, inB]);
+      await finishNext(h, TransferOutcome.busy);
+      await until(() => !h.queues.active);
+      expect(h.sender.paths, [inA]);
+    });
+
+    test(
+      'a single item shows while it waits and cancel ends at once',
+      () async {
+        await start([inA], pace(delay: const Duration(hours: 1)));
+        expect(h.item('A.TXT').state, QueueItemState.pending);
+        h.queues.cancelAll();
+        await until(() => !h.queues.active);
+        expect(h.sender.paths, [inA]);
+        expect(h.sender.cancels, 0);
+        expect(h.item('A.TXT').outcome, TransferOutcome.cancelledHere);
+      },
+    );
+
+    test('a cancel during the refused attempt is not retried', () async {
+      h = Harness(probes: {inA: file(1)}, pace: pace());
+      await h.submit([inA]);
+      h.queues.cancelAll();
+      h.sender.refuse();
+      await until(() => !h.queues.active);
       expect(h.sender.paths, [inA]);
     });
   });

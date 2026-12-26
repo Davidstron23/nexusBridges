@@ -916,6 +916,7 @@ void main() {
         expect(await a.sendTo(target, path), SendStart.started);
         final result = await a.sentResult(after: previous);
         expect(result.outcome, outcome, reason: '${answer.$1} ${answer.$2}');
+        expect(result.rateLimited, answer.$1 == 429);
         previous = result;
       }
       expect(face.count(ApiPaths.transferOffer), cases.length);
@@ -993,6 +994,7 @@ void main() {
         expect(await a.sendTo(target, path), SendStart.started);
         final result = await a.sentResult(after: previous);
         expect(result.outcome, outcome, reason: '${answer.$1} ${answer.$2}');
+        expect(result.rateLimited, answer.$1 == 429);
         previous = result;
       }
     });

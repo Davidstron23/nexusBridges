@@ -199,12 +199,11 @@ void main() {
       );
     }, timeout: long);
 
-    test('a mine peer sends 20 files in a row with 200 ms between them and '
-        'never gets 429', () async {
+    test('a mine peer sends 20 files in a row without a pause and never '
+        'gets 429', () async {
       final s = await stack();
       for (var i = 0; i < 20; i++) {
         await sendMine(s, laptop, i);
-        s.clock.advance(Limits.queueElementGap);
       }
       expect(treeNames(s), hasLength(20));
       expect(s.coordinator.lastReceived?.outcome, TransferOutcome.saved);

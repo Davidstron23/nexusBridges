@@ -12,6 +12,7 @@ import '../transfer/transfer.dart'
         TransferOutcome,
         TransferResultView,
         visibleFileName;
+import 'pace.dart';
 import 'path_key.dart';
 import 'policy.dart';
 import 'selection.dart';
@@ -70,6 +71,7 @@ final class _Item {
   int? measuredSize;
   bool measureTried = false;
   bool cancelEndsQueue = false;
+  TransferOutcome? halted;
   AbortSignal? measureAbort;
 
   bool get isFinished =>
@@ -114,14 +116,14 @@ final class SendQueues {
     required this._sender,
     required this._probe,
     required this._measureFolder,
-    this._gap = Limits.queueElementGap,
+    SendPace? pace,
     this._log = _noLog,
-  });
+  }) : _pace = pace ?? SendPace();
 
   final ElementSender _sender;
   final Future<ElementProbe> Function(String path) _probe;
   final Future<int?> Function(String path, AbortSignal abort) _measureFolder;
-  final Duration _gap;
+  final SendPace _pace;
   final void Function(String) _log;
 
   final StreamController<void> _changes = StreamController<void>.broadcast();
@@ -140,7 +142,7 @@ final class SendQueues {
   Future<void>? _pumpFuture;
   _Item? _current;
   bool _closed = false;
-  Completer<void>? _gapWaiter;
+  Completer<void>? _paceWaiter;
   Future<void> _lock = Future<void>.value();
   bool _measuring = false;
   SendQueuesView? _previous;
@@ -161,7 +163,10 @@ final class SendQueues {
   SendQueuesView? get previous => _pumpRunning ? _previous : null;
 
   SendQueuesView? get view {
-    if (_mode != _Mode.queues) return null;
+    if (_mode == _Mode.none) return null;
+    if (_mode == _Mode.single && (_current != null || _nextPending() == null)) {
+      return null;
+    }
     final fingerprint = _fingerprint;
     if (fingerprint == null) return null;
     final all = [..._loose, ..._bundles];
@@ -277,6 +282,7 @@ final class SendQueues {
       _peerName = peerName;
       _refresh = refresh;
       _selectionCounter++;
+      _pace.accepted(fingerprint);
       batch.selectionId = _selectionCounter;
       batch.total = fresh.length;
       _loose.addAll(newLoose);
@@ -328,6 +334,7 @@ final class SendQueues {
     final item = _find(id);
     if (item == null || item.state != QueueItemState.inProgress) return;
     item.cancelEndsQueue = item.cancelEndsQueue || _sender.cancelEndsQueue;
+    item.halted = TransferOutcome.cancelledHere;
     _cancelCurrent();
   }
 
@@ -339,12 +346,14 @@ final class SendQueues {
     _bundles.remove(item);
     item.batch.total--;
     _checkBatch(item.batch);
+    _wake();
     _emit();
   }
 
   void cancelAll() {
     if (_mode == _Mode.none) return;
     _stopPending(TransferOutcome.cancelledHere);
+    _current?.halted = TransferOutcome.cancelledHere;
     if (_current != null) _cancelCurrent();
     _emit();
   }
@@ -352,6 +361,7 @@ final class SendQueues {
   void stopFor(String fingerprint, TransferOutcome reason) {
     if (_mode == _Mode.none || _fingerprint != fingerprint) return;
     _stopPending(reason);
+    _current?.halted = reason;
     _emit();
   }
 
@@ -365,8 +375,7 @@ final class SendQueues {
         return true;
       });
     }
-    final waiter = _gapWaiter;
-    if (waiter != null && !waiter.isCompleted) waiter.complete();
+    _wake();
     _emit();
     final pump = _pumpFuture;
     if (pump != null && _current == null) await pump;
@@ -405,11 +414,13 @@ final class SendQueues {
   void _stopPending(TransferOutcome reason) {
     for (final item in [..._loose, ..._bundles]) {
       if (item.state != QueueItemState.pending) continue;
+      if (_mode == _Mode.single && _current == null) _mode = _Mode.queues;
       item.stopMeasuring();
       item.state = QueueItemState.notSent;
       item.outcome = reason;
       _finishItem(item);
     }
+    _wake();
   }
 
   void _finishItem(_Item item) {
@@ -493,18 +504,37 @@ final class SendQueues {
       while (!_closed) {
         final item = _nextPending();
         if (item == null) break;
+        final fingerprint = item.batch.fingerprint;
+        final wait = _pace.waitBefore(fingerprint, _pendingCount());
+        if (wait > Duration.zero) {
+          _emit();
+          await _pause(wait);
+          continue;
+        }
         item.stopMeasuring();
         item.state = QueueItemState.inProgress;
         _current = item;
         _emit();
         final result = await _sendItem(item);
+        _pace.note(fingerprint);
         _current = null;
-        final outcome = result?.outcome ?? TransferOutcome.noContact;
+        var ended = result;
+        if (ended == null || !ended.rateLimited) {
+          _pace.accepted(fingerprint);
+        } else if (item.halted != null) {
+          ended = null;
+        } else if (!_closed && _pace.refused(fingerprint)) {
+          item.state = QueueItemState.pending;
+          _log('queues: element refused by rate, will retry');
+          continue;
+        }
+        final outcome =
+            ended?.outcome ?? item.halted ?? TransferOutcome.noContact;
         item.state = QueueItemState.done;
         item.outcome = outcome;
-        item.problemPath = result?.problemPath;
-        item.resultSize = result?.size ?? 0;
-        item.result = result;
+        item.problemPath = ended?.problemPath;
+        item.resultSize = ended?.size ?? 0;
+        item.result = ended;
         _finishItem(item);
         _log('queues: element ended with ${outcome.name}');
         final stops =
@@ -512,8 +542,6 @@ final class SendQueues {
             (item.cancelEndsQueue && outcome == TransferOutcome.cancelledHere);
         if (stops) _stopPending(outcome);
         _emit();
-        if (_closed) break;
-        if (!stops && _nextPending() != null) await _sleepGap();
       }
     } catch (_) {
       _log('queues: pump failed');
@@ -535,15 +563,23 @@ final class SendQueues {
     }
   }
 
-  Future<void> _sleepGap() async {
+  int _pendingCount() => [
+    ..._loose,
+    ..._bundles,
+  ].where((item) => item.state == QueueItemState.pending).length;
+
+  Future<void> _pause(Duration wait) async {
     final waiter = Completer<void>();
-    _gapWaiter = waiter;
-    final timer = Timer(_gap, () {
-      if (!waiter.isCompleted) waiter.complete();
-    });
+    _paceWaiter = waiter;
+    final timer = Timer(wait, _wake);
     await waiter.future;
     timer.cancel();
-    _gapWaiter = null;
+    _paceWaiter = null;
+  }
+
+  void _wake() {
+    final waiter = _paceWaiter;
+    if (waiter != null && !waiter.isCompleted) waiter.complete();
   }
 
   _Item? _nextToMeasure() {

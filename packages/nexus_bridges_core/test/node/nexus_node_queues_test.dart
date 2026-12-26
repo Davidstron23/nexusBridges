@@ -1082,8 +1082,8 @@ void main() {
 
   group('E587, R120: limits by relation on a queue', () {
     test('15 loose files from a foreign sender with every warning accepted: '
-        'the first 12 are saved, the 13th ends busy and the rest are not '
-        'sent', () async {
+        'the 13th is refused by rate, waits, is sent again and every file '
+        'arrives once with one warning each', () async {
       final (a, b) = await transferNodes(aAtB: PeerRelation.foreign);
       final answered = <String>{};
       final accept = b.node.states.listen((s) {
@@ -1102,23 +1102,24 @@ void main() {
 
       expect(await a.node.sendPaths(b.fingerprint, paths), SendResult.started);
 
+      await a.until(
+        (s) =>
+            s.outgoing == null &&
+            s.queues?.delivered == 12 &&
+            s.queues!.loose[12].state == QueueItemState.pending,
+        limit: scaled(_queueWait),
+        reason: 'the 13th refused and waiting',
+      );
+      b.clock.advance(const Duration(seconds: 61));
+
       final view = await _finished(a, limit: scaled(_queueWait * 2));
-      expect(
-        _outcomes(view.loose.sublist(0, 12)),
-        everyElement(TransferOutcome.saved),
-      );
-      expect(view.loose[12].outcome, TransferOutcome.busy);
-      expect(view.loose[12].state, QueueItemState.done);
-      expect(_states(view.loose.sublist(13)), [
-        QueueItemState.notSent,
-        QueueItemState.notSent,
-      ]);
-      expect(
-        _outcomes(view.loose.sublist(13)),
-        everyElement(TransferOutcome.busy),
-      );
-      expect(answered, hasLength(12));
-      expect(b.filesIn(b.recvDir), hasLength(12));
+      expect(_outcomes(view.loose), everyElement(TransferOutcome.saved));
+      expect(view.delivered, 15);
+      expect(answered, hasLength(15));
+      expect(b.filesIn(b.recvDir).toSet(), {
+        for (var i = 1; i <= 15; i++) 'f${'$i'.padLeft(2, '0')}.txt',
+      });
+      expect(b.filesIn(b.recvDir), hasLength(15));
     }, timeout: const Timeout(Duration(minutes: 4)));
 
     test('the same 15 files from a "mine" sender all arrive', () async {

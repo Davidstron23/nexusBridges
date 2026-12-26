@@ -6,6 +6,8 @@ import 'path_key.dart';
 import 'policy.dart';
 import 'selection.dart';
 
+const int _probeBatch = 32;
+
 enum TrayAddResult { added, nothingNew, tooMany }
 
 final class TrayItemView {
@@ -100,28 +102,34 @@ final class SendTray {
       return TrayAddResult.tooMany;
     }
     final described = <_TrayEntry>[];
-    for (final path in fresh) {
-      ElementProbe probe;
-      try {
-        probe = await _probe(path);
-      } catch (_) {
-        probe = const ElementProbe(kind: ElementKind.other);
-      }
-      described.add(
-        _TrayEntry(
-          id: 't${++_counter}',
-          path: path,
-          name: visibleFileName(baseNameOfPath(path)),
-          isFolder: probe.kind == ElementKind.folder || isDriveRootPath(path),
-        ),
-      );
+    for (var start = 0; start < fresh.length; start += _probeBatch) {
+      final batch = fresh.skip(start).take(_probeBatch);
+      described.addAll(await Future.wait(batch.map(_describe)));
     }
-    for (final entry in described) {
-      _keys.add(entry.key);
-    }
-    _entries.addAll(described);
+    final added = [
+      for (final entry in described)
+        if (_keys.add(entry.key)) entry,
+    ];
+    if (added.isEmpty) return TrayAddResult.nothingNew;
+    _entries.addAll(added);
     _emit();
     return TrayAddResult.added;
+  }
+
+  Future<_TrayEntry> _describe(String path) async {
+    final id = 't${++_counter}';
+    ElementProbe probe;
+    try {
+      probe = await _probe(path);
+    } catch (_) {
+      probe = const ElementProbe(kind: ElementKind.other);
+    }
+    return _TrayEntry(
+      id: id,
+      path: path,
+      name: visibleFileName(baseNameOfPath(path)),
+      isFolder: probe.kind == ElementKind.folder || isDriveRootPath(path),
+    );
   }
 
   void remove(String id) {

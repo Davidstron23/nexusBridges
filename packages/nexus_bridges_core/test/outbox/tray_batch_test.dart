@@ -108,4 +108,81 @@ void main() {
       },
     );
   });
+
+  group('adding in batches', () {
+    List<String> paths(int count) => [
+      for (var i = 0; i < count; i++) 'C:\\lote\\f$i.bin',
+    ];
+
+    test('keeps the order although the probes end out of order, with a '
+        'bounded number at once', () async {
+      var running = 0;
+      var peak = 0;
+      final many = paths(100);
+      final slow = SendTray(
+        probe: (path) async {
+          running++;
+          if (running > peak) peak = running;
+          await Future<void>.delayed(
+            Duration(milliseconds: (100 - many.indexOf(path)) % 7),
+          );
+          running--;
+          return const ElementProbe(kind: ElementKind.file);
+        },
+      );
+      addTearDown(slow.close);
+
+      expect(await slow.add(many), TrayAddResult.added);
+
+      expect(slow.paths, many);
+      expect(slow.items.map((item) => item.id), [
+        for (var i = 1; i <= 100; i++) 't$i',
+      ]);
+      expect(peak, inInclusiveRange(2, 32));
+    });
+
+    test('a restore while the probes run does not duplicate entries', () async {
+      final gate = Completer<void>();
+      final held = SendTray(
+        probe: (path) async {
+          if (path == docC) await gate.future;
+          return const ElementProbe(kind: ElementKind.file);
+        },
+      );
+      addTearDown(held.close);
+      await held.add([docA]);
+      final batch = held.take();
+
+      final adding = held.add([docA, docC]);
+      await flush();
+      held.restore(batch);
+      gate.complete();
+
+      expect(await adding, TrayAddResult.added);
+      expect(held.paths, [docA, docC]);
+    });
+
+    test('an add made only of restored paths adds nothing', () async {
+      final gate = Completer<void>();
+      var hold = false;
+      final held = SendTray(
+        probe: (path) async {
+          if (hold) await gate.future;
+          return const ElementProbe(kind: ElementKind.file);
+        },
+      );
+      addTearDown(held.close);
+      await held.add([docA]);
+      final batch = held.take();
+      hold = true;
+
+      final adding = held.add([docA]);
+      await flush();
+      held.restore(batch);
+      gate.complete();
+
+      expect(await adding, TrayAddResult.nothingNew);
+      expect(held.paths, [docA]);
+    });
+  });
 }

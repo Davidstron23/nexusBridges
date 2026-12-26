@@ -3,6 +3,7 @@ import 'dart:async';
 const int _normalMaxActive = 6;
 const int _normalMaxPerIp = 1;
 const int _normalMaxQueue = 56;
+const int _normalMaxQueuedPerIp = 8;
 
 const int _reverseMaxActive = 2;
 const int _reverseMaxPerIp = 1;
@@ -69,6 +70,7 @@ final class VerificationGate {
     maxActive: _normalMaxActive,
     maxPerIp: _normalMaxPerIp,
     maxQueue: _normalMaxQueue,
+    maxQueuedPerIp: _normalMaxQueuedPerIp,
   );
 
   final _Lane _reverse = _Lane(

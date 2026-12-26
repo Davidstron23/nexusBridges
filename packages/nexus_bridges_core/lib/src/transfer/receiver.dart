@@ -30,6 +30,8 @@ import 'recent_rejections.dart';
 import 'transfer.dart';
 import 'writer.dart';
 
+const Duration _cancelGrace = Duration(milliseconds: 300);
+
 const Duration _closeHeldGrace = Duration(seconds: 1);
 
 const Duration _closeFinishingGrace = Duration(seconds: 2);
@@ -2143,11 +2145,21 @@ final class TransferReceiver {
       );
       await ended.future;
     }
-    if (session.phase != _InPhase.uploading) return _uploadReply(session);
     if (session.bodyFailed || session.received < session.size) {
+      await _waitForCancel(session);
+      if (session.phase != _InPhase.uploading) return _uploadReply(session);
       return _stopUpload(session, TransferOutcome.connectionLost);
     }
+    if (session.phase != _InPhase.uploading) return _uploadReply(session);
     return _finishUpload(session, writer, target);
+  }
+
+  Future<void> _waitForCancel(_InSession session) async {
+    final waited = Stopwatch()..start();
+    while (session.phase == _InPhase.uploading &&
+        waited.elapsed < _cancelGrace) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
   }
 
   Future<ApiReply> _runFolderUpload(
@@ -2197,10 +2209,12 @@ final class TransferReceiver {
       );
       await ended.future;
     }
-    if (session.phase != _InPhase.uploading) return _uploadReply(session);
     if (session.bodyFailed || session.rawReceived < expected) {
+      await _waitForCancel(session);
+      if (session.phase != _InPhase.uploading) return _uploadReply(session);
       return _stopUpload(session, TransferOutcome.connectionLost);
     }
+    if (session.phase != _InPhase.uploading) return _uploadReply(session);
     return _finishFolder(session, host, target);
   }
 

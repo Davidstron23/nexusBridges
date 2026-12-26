@@ -210,6 +210,14 @@ void main() {
     );
   });
 
+  test('one IP cannot fill the queue and hide other devices', () {
+    final results = [for (var i = 0; i < 100; i++) submit('fp$i', '10.0.0.66')];
+
+    expect(results.where((accepted) => accepted), hasLength(9));
+    expect(gate.queued, 8);
+    expect(submit('real', '10.0.0.7'), isTrue);
+  });
+
   group('one per pair of fingerprint and IP (RF-44, R17)', () {
     test('the same pair twice while it runs is rejected the second time', () {
       expect(submit('fpA', '10.0.0.1'), isTrue);
