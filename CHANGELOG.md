@@ -4,6 +4,23 @@ All notable changes to NexusBridges are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-26
+
+### Changed
+- Sending many small files is much faster: there is no fixed pause between files any more. In our tests on one PC, a queue of 100 files went from 23 s to 2.5 s.
+- Large files are sent and received outside the interface thread, so big transfers are faster in most cases.
+- If the other device asks to slow down, the queue waits and tries again instead of failing.
+- Searching for devices checks more addresses at once and finishes sooner.
+- The app starts faster and closing animations respond at once.
+- The background stays still while a dialog is open, which uses less processor.
+- When you exit during a transfer, the warning explains what will happen and updates if the transfer changes.
+
+### Fixed
+- Paired devices, networks, shared folders and device notes could be lost if their file could not be read at startup, for example because another program had it locked.
+- The icon and text in the drop menu were not centred in their row.
+- Wrong plural in "and N more".
+- In the folder browser, a late answer could replace a folder you had just created.
+
 ## [0.1.5] - 2026-11-16
 
 ### Changed
@@ -74,7 +91,8 @@ First public release, for Windows.
 - Dark interface with an animated network diagram, English and Spanish.
 - Windows installer with firewall rules limited to the local subnet.
 
-[Unreleased]: https://github.com/Davidstron23/nexusBridges/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/Davidstron23/nexusBridges/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/Davidstron23/nexusBridges/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/Davidstron23/nexusBridges/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/Davidstron23/nexusBridges/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/Davidstron23/nexusBridges/compare/v0.1.2...v0.1.3
