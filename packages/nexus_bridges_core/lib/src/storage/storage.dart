@@ -30,7 +30,7 @@ Future<void> writeFileAtomic(File file, List<int> bytes) {
   return result;
 }
 
-const List<Duration> _defaultRenameRetryDelays = [
+const List<Duration> _defaultRetryDelays = [
   Duration(milliseconds: 20),
   Duration(milliseconds: 40),
   Duration(milliseconds: 80),
@@ -54,10 +54,23 @@ Future<void> _renameWithRetry(
   }
 }
 
+Future<List<int>> _readWithRetry(File file) async {
+  for (var attempt = 0; ; attempt++) {
+    try {
+      return await file.readAsBytes();
+    } on PathNotFoundException {
+      rethrow;
+    } on FileSystemException {
+      if (attempt >= _defaultRetryDelays.length) rethrow;
+      await Future<void>.delayed(_defaultRetryDelays[attempt]);
+    }
+  }
+}
+
 Future<void> _writeFileOnce(
   File file,
   List<int> bytes, {
-  List<Duration> renameRetryDelays = _defaultRenameRetryDelays,
+  List<Duration> renameRetryDelays = _defaultRetryDelays,
 }) async {
   await file.parent.create(recursive: true);
   final unique = '${DateTime.now().microsecondsSinceEpoch}.${_tempCounter++}';
@@ -78,9 +91,11 @@ final class JsonFileStore {
 
   final File file;
 
+  bool held = false;
+
   Future<Map<String, Object?>?> read() async {
     if (!await file.exists()) return null;
-    final decoded = jsonDecode(utf8.decode(await file.readAsBytes()));
+    final decoded = jsonDecode(utf8.decode(await _readWithRetry(file)));
     if (decoded is! Map<String, Object?>) {
       throw const FormatException('not a JSON object');
     }
@@ -97,7 +112,8 @@ final class JsonFileStore {
     return json;
   }
 
-  Future<void> write(Map<String, Object?> json) {
+  Future<void> write(Map<String, Object?> json) async {
+    if (held) throw FileSystemException('file is held', file.path);
     return writeFileAtomic(
       file,
       utf8.encode(const JsonEncoder.withIndent('  ').convert(json)),

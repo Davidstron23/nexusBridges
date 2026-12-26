@@ -263,7 +263,24 @@ final class NetworkTrustStore {
       if (json != null) _entries.addAll(_parseEntries(json));
     } on FormatException {
       await _store.quarantine(_now());
+    } on FileSystemException {
+      _store.held = true;
+      rethrow;
     }
+  }
+
+  Future<void> _recoverHeld() async {
+    try {
+      final json = await _store.readVersioned(1);
+      if (json != null) {
+        for (final MapEntry(:key, :value) in _parseEntries(json).entries) {
+          _entries.putIfAbsent(key, () => value);
+        }
+      }
+    } on FormatException {
+      await _store.quarantine(_now());
+    }
+    _store.held = false;
   }
 
   NetworkDecision? decisionFor(String networkId) =>
@@ -288,6 +305,7 @@ final class NetworkTrustStore {
 
   Future<bool> _write() async {
     try {
+      if (_store.held) await _recoverHeld();
       await _store.write(_toJson());
       return true;
     } on FileSystemException {
