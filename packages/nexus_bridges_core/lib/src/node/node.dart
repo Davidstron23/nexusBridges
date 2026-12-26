@@ -219,15 +219,17 @@ final class _MemoryExclusions implements ExclusionSource {
   Future<List<String>?> load() async => List<String>.of(_node._exclusions);
 }
 
-Future<ElementProbe> _probeElement(String path) async {
+Future<ElementProbe> _probeElement(String path, {bool withSize = true}) async {
   try {
     final type = await FileSystemEntity.type(path, followLinks: true);
     if (type == FileSystemEntityType.file) {
       int? size;
-      try {
-        size = await File(path).length();
-      } catch (_) {
-        size = null;
+      if (withSize) {
+        try {
+          size = await File(path).length();
+        } catch (_) {
+          size = null;
+        }
       }
       return ElementProbe(kind: ElementKind.file, size: size);
     }
@@ -1565,7 +1567,9 @@ final class NexusNode {
       measureFolder: (path, abort) => _measureFolder(exclusions, path, abort),
       log: _log,
     );
-    final tray = SendTray(probe: _probeElement);
+    final tray = SendTray(
+      probe: (path) => _probeElement(path, withSize: false),
+    );
     final server = ApiServer(
       identity: identity,
       paired: paired,

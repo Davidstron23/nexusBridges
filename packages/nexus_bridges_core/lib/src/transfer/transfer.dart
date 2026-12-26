@@ -533,6 +533,7 @@ final class TransferResultView {
     this.size = 0,
     this.containsGitRepository = false,
     this.destination,
+    this.rateLimited = false,
   });
 
   final TransferDirection direction;
@@ -548,10 +549,12 @@ final class TransferResultView {
   final int size;
   final bool containsGitRepository;
   final DestinationLabel? destination;
+  final bool rateLimited;
 
   @override
   bool operator ==(Object other) =>
       other is TransferResultView &&
+      other.rateLimited == rateLimited &&
       other.direction == direction &&
       other.peerFingerprint == peerFingerprint &&
       other.peerName == peerName &&

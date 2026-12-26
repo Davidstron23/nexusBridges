@@ -2518,13 +2518,13 @@ void main() {
     test('with two interfaces and many slow hosts, leaving one mid-scan '
         'probes nothing more through it, cuts its probe in flight and the '
         'search goes on and finds the device of the other', () async {
-      final leaving = [for (var n = 20; n < 70; n++) n];
-      final staying = [for (var n = 70; n < 80; n++) n];
+      final leaving = [for (var n = 20; n < 170; n++) n];
+      final staying = [for (var n = 170; n < 180; n++) n];
       final farm = await _Farm.start([
         _Endpoint.held(12, dave),
         for (final n in leaving) _Endpoint.silent(n),
         for (final n in staying) _Endpoint.silent(n),
-        _Endpoint.honest(80, bob),
+        _Endpoint.honest(180, bob),
       ]);
       final channel = await _Channel.open([first, second]);
       final asked = <String>[];
@@ -2538,7 +2538,7 @@ void main() {
             asked.add(iface.id);
             return iface.id == second.id
                 ? [_host(12), for (final n in leaving) _host(n)]
-                : [for (final n in staying) _host(n), _host(80)];
+                : [for (final n in staying) _host(n), _host(180)];
           },
         ),
       );
@@ -2563,7 +2563,7 @@ void main() {
       expect(s.lists(dave.fingerprint), isFalse);
       expect(s.lists(bob.fingerprint), isTrue);
       expect(s.find(bob.fingerprint)!.interfaceId, first.id);
-      expect(farm.totalAt(80), 1);
+      expect(farm.totalAt(180), 1);
       expect(asked.toSet(), {first.id, second.id});
     });
 

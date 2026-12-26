@@ -7,7 +7,7 @@ import '../identity/identity.dart';
 import '../network/network.dart';
 import '../pairing/pairing.dart';
 import '../protocol/protocol.dart';
-import 'filtered_secure_server_socket.dart';
+import 'isolated_server_socket.dart';
 import 'rate_limiter.dart';
 
 void _noLog(String message) {}
@@ -15,6 +15,12 @@ void _noLog(String message) {}
 const Duration _registerWindow = Duration(minutes: 1);
 
 const Duration _bodyGrace = Duration(milliseconds: 500);
+
+const Duration _reopenGap = Duration(milliseconds: 250);
+
+const int _maxReopens = 40;
+
+const int _garbageSlots = 4194304;
 
 enum RouteAccess { anonymous, paired }
 
@@ -335,12 +341,12 @@ final class _Listener {
 
   ActiveInterface iface;
 
-  final FilteredSecureServerSocket socket;
+  final IsolatedServerSocket socket;
 
   final HttpServer server;
 
   Future<void> close() async {
-    await socket.stopAccepting();
+    socket.stopAccepting();
     await server.close();
     final waited = Stopwatch()..start();
     while (server.connectionsInfo().total > 0 &&
@@ -430,7 +436,7 @@ final class ApiServer {
 
   final Map<String, _Listener> _listeners = {};
 
-  SecurityContext? _context;
+  List<String>? _trusted;
 
   Future<void> _tail = Future<void>.value();
 
@@ -463,26 +469,26 @@ final class ApiServer {
           if (!_listeners.containsKey(iface.id)) (iface, _port),
       ];
       if (missing.isEmpty) return;
-      final context = await _contextOrCloseAll();
-      await _openAll(missing, context);
+      final trusted = await _trustedOrCloseAll();
+      await _openAll(missing, trusted);
     });
   }
 
   Future<void> rebuildTrust() {
     return _exclusive(() async {
       if (_closed) return;
-      final SecurityContext context;
+      final List<String> trusted;
       try {
-        context = _buildContext();
+        trusted = _checkedTrust();
       } catch (e) {
         _log('trust context failed: ${e.runtimeType}');
         await _closeAll();
-        _context = null;
+        _trusted = null;
         rethrow;
       }
-      _context = context;
+      _trusted = trusted;
       for (final listener in _listeners.values) {
-        listener.socket.context = context;
+        listener.socket.trusted = trusted;
         listener.socket.dropConnections(_isUntrusted);
       }
     });
@@ -499,11 +505,11 @@ final class ApiServer {
     await Future.wait([for (final listener in previous) listener.close()]);
   }
 
-  Future<SecurityContext> _contextOrCloseAll() async {
-    final existing = _context;
+  Future<List<String>> _trustedOrCloseAll() async {
+    final existing = _trusted;
     if (existing != null) return existing;
     try {
-      return _context = _buildContext();
+      return _trusted = _checkedTrust();
     } catch (e) {
       _log('trust context failed: ${e.runtimeType}');
       await _closeAll();
@@ -573,23 +579,25 @@ final class ApiServer {
     return List.unmodifiable(uploadRoutes);
   }
 
-  SecurityContext _buildContext() {
-    return identity.serverContext(
-      trustedCertificatesPem:
-          ([...paired.devices]
-                ..sort((a, b) => a.pairedAt.compareTo(b.pairedAt)))
-              .map((d) => d.certificatePem),
-    );
+  List<String> _checkedTrust() {
+    final trusted = [
+      for (final device in [
+        ...paired.devices,
+      ]..sort((a, b) => a.pairedAt.compareTo(b.pairedAt)))
+        device.certificatePem,
+    ];
+    identity.serverContext(trustedCertificatesPem: trusted);
+    return trusted;
   }
 
   Future<void> _openAll(
     List<(ActiveInterface, int)> targets,
-    SecurityContext context,
+    List<String> trusted,
   ) async {
     final opened = <String>[];
     for (final (iface, port) in targets) {
       try {
-        _listeners[iface.id] = await _open(iface, port, context);
+        _listeners[iface.id] = await _open(iface, port, trusted);
         opened.add(iface.id);
       } on PortInUseException {
         await Future.wait([
@@ -605,13 +613,13 @@ final class ApiServer {
   Future<_Listener> _open(
     ActiveInterface iface,
     int port,
-    SecurityContext context,
+    List<String> trusted,
   ) async {
-    final socket = await FilteredSecureServerSocket.bind(
-      address: iface.subnet.address,
+    final socket = await IsolatedServerSocket.bind(
+      identity: identity,
+      trusted: trusted,
+      subnet: iface.subnet,
       port: port,
-      context: context,
-      allowOrigin: (remote) => originAllowed(remote, iface.subnet),
       deadline: Limits.requestTimeout,
     );
     final server = HttpServer.listenOn(socket);
@@ -620,8 +628,41 @@ final class ApiServer {
       (request) => unawaited(_handle(request, listener)),
       onError: (Object e) => _log('listener error: ${e.runtimeType}'),
     );
+    unawaited(socket.exited.then((_) => _reopen(listener)));
     _log('listening on ${iface.id}');
     return listener;
+  }
+
+  void terminateListeners() {
+    for (final listener in _listeners.values) {
+      listener.socket.terminate();
+    }
+  }
+
+  Future<void> _reopen(_Listener lost) async {
+    bool current() => !_closed && identical(_listeners[lost.iface.id], lost);
+    if (!current()) return;
+    _log('listener lost on ${lost.iface.id}');
+    for (var attempt = 1; current(); attempt++) {
+      List<Object?>.filled(_garbageSlots, null);
+      await Future<void>.delayed(_reopenGap);
+      await _exclusive(() async {
+        if (!current()) return;
+        try {
+          final trusted = await _trustedOrCloseAll();
+          _listeners[lost.iface.id] = await _open(
+            lost.iface,
+            lost.socket.port,
+            trusted,
+          );
+        } catch (e) {
+          if (attempt < _maxReopens) return;
+          _listeners.remove(lost.iface.id);
+          _log('listener reopen failed: ${e.runtimeType}');
+        }
+      });
+    }
+    await lost.server.close(force: true);
   }
 
   Future<void> _handle(HttpRequest request, _Listener listener) async {

@@ -12,6 +12,7 @@ import '../transport/transport.dart'
         postJson,
         postStream;
 import 'transfer.dart' show SendTarget;
+import 'upload_isolate.dart' show isolatedUploadBytes, postStreamIsolated;
 
 Map<String, Object?>? decodeJsonObject(List<int> body) {
   try {
@@ -142,15 +143,34 @@ final class TransferLink {
     required Duration answerTimeout,
     AbortSignal? abort,
   }) async {
+    final headers = {
+      TransferHeaders.transfer: transfer,
+      TransferHeaders.permit: permit,
+    };
     try {
+      if (contentLength >= isolatedUploadBytes) {
+        return await postStreamIsolated(
+          identity: _identity,
+          fingerprint: _target.fingerprint,
+          address: _target.address,
+          port: _target.port,
+          sourceAddress: _target.localAddress,
+          path: path,
+          headers: headers,
+          contentLength: contentLength,
+          body: body(),
+          idleTimeout: idleTimeout,
+          answerTimeout: answerTimeout,
+          onProgress: onProgress,
+          onBodySent: onBodySent,
+          abort: abort,
+        );
+      }
       return await postStream(
         address: _target.address,
         port: _target.port,
         path: path,
-        headers: {
-          TransferHeaders.transfer: transfer,
-          TransferHeaders.permit: permit,
-        },
+        headers: headers,
         contentLength: contentLength,
         body: body(),
         context: _context,

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:nexus_bridges_core/src/outbox/outbox.dart';
+import 'package:nexus_bridges_core/src/outbox/pace.dart';
 import 'package:nexus_bridges_core/src/transfer/transfer.dart'
     show
         SendDestination,
@@ -103,6 +104,19 @@ final class FakeSender implements ElementSender {
 
   void finishWithNull() => _take().complete(null);
 
+  void refuse() => _take().complete(
+    const TransferResultView(
+      direction: TransferDirection.outgoing,
+      peerFingerprint: peerB,
+      peerName: 'B',
+      fileName: 'x',
+      isProgram: false,
+      outcome: TransferOutcome.busy,
+      canReveal: false,
+      rateLimited: true,
+    ),
+  );
+
   void finishWithError() =>
       _take().completeError(StateError(r'failed on C:\in\secret'));
 }
@@ -142,14 +156,14 @@ final class FakeMeasure {
 final class Harness {
   Harness({
     Map<String, ElementProbe>? probes,
-    Duration gap = Duration.zero,
+    SendPace? pace,
     this.throwingProbes = const {},
   }) : probes = probes ?? {} {
     queues = SendQueues(
       sender: sender,
       probe: _probe,
       measureFolder: measure.call,
-      gap: gap,
+      pace: pace,
       log: logs.add,
     );
     _subscription = queues.changes.listen((_) => changes++);

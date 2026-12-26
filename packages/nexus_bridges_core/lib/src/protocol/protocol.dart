@@ -57,7 +57,7 @@ abstract final class Limits {
   static const Duration announceInterval = Duration(seconds: 10);
   static const Duration expireAfter = Duration(seconds: 30);
   static const Duration rescanHintAfter = Duration(seconds: 15);
-  static const int scanConcurrency = 32;
+  static const int scanConcurrency = 128;
   static const Duration scanConnectTimeout = Duration(milliseconds: 1500);
   static const int maxPendingHandshakesPerIp = 8;
   static const int maxPendingHandshakes = 128;
@@ -141,7 +141,10 @@ abstract final class Limits {
   static const int folderWriterLowWater = 4194304;
   static const Duration transferManifestStartTimeout = Duration(seconds: 10);
   static const Duration workerStopGrace = Duration(seconds: 2);
-  static const Duration queueElementGap = Duration(milliseconds: 200);
+  static const int queueBurst = 200;
+  static const int queueSendsPerMinute = 280;
+  static const Duration queueRetryDelay = Duration(seconds: 20);
+  static const int queueMaxRetries = 4;
   static const int mineTransferRequestsPerMinute = 300;
   static const int foreignManifestsPerMinute = 12;
   static const int queueFolderPlaceholderBytes = 67108864;
