@@ -1,9 +1,12 @@
+import 'dart:io' show FileSystemException;
+
 import '../protocol/protocol.dart' show Limits;
 import '../storage/storage.dart' show JsonFileStore;
 import 'rules.dart';
 
 enum PeerNotesLoadResult {
   missing,
+  unreadable,
   loaded,
   quarantined,
   partlyDropped,
@@ -255,9 +258,13 @@ final class PeerNotesStore {
     required bool Function(String fingerprint) isPaired,
   }) async {
     const empty = <String, PeerNote>{};
+    if (_store.held) return (PeerNotesLoadResult.unreadable, empty);
     final Map<String, Object?>? json;
     try {
       json = await _store.readVersioned(1);
+    } on FileSystemException {
+      _store.held = true;
+      return (PeerNotesLoadResult.unreadable, empty);
     } catch (_) {
       await _quarantine('broken');
       return (PeerNotesLoadResult.quarantined, empty);

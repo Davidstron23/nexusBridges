@@ -1,3 +1,5 @@
+import 'dart:io' show FileSystemException;
+
 import '../protocol/protocol.dart' show Limits;
 import '../storage/storage.dart' show JsonFileStore;
 import '../transfer/transfer.dart' show isValidFileName;
@@ -37,6 +39,7 @@ final class ShareRecord {
 
 enum SharesLoadResult {
   missing,
+  unreadable,
   loaded,
   quarantined,
   partlyDropped,
@@ -178,11 +181,16 @@ final class SharesStore {
 
   Future<(SharesLoadResult, Map<String, List<ShareRecord>>)> load({
     required bool Function(String fingerprint) isPaired,
+    DateTime? Function(String fingerprint)? pairedAt,
   }) async {
     const empty = <String, List<ShareRecord>>{};
+    if (_store.held) return (SharesLoadResult.unreadable, empty);
     final Map<String, Object?>? json;
     try {
       json = await _store.readVersioned(1);
+    } on FileSystemException {
+      _store.held = true;
+      return (SharesLoadResult.unreadable, empty);
     } catch (_) {
       await _quarantine('broken');
       return (SharesLoadResult.quarantined, empty);
@@ -203,11 +211,19 @@ final class SharesStore {
       await _quarantine('broken');
       return (SharesLoadResult.quarantined, empty);
     }
-    final kept = {
-      for (final entry in parsed.entries)
-        if (isPaired(entry.key)) entry.key: entry.value,
-    };
-    if (kept.length == parsed.length) return (SharesLoadResult.loaded, parsed);
+    final kept = <String, List<ShareRecord>>{};
+    var dropped = false;
+    for (final MapEntry(:key, :value) in parsed.entries) {
+      final since = pairedAt?.call(key);
+      final roots = [
+        if (isPaired(key))
+          for (final root in value)
+            if (since == null || !root.addedAt.isBefore(since)) root,
+      ];
+      if (roots.length != value.length) dropped = true;
+      if (roots.isNotEmpty) kept[key] = List.unmodifiable(roots);
+    }
+    if (!dropped) return (SharesLoadResult.loaded, parsed);
     await _quarantine('unpaired');
     await write(kept);
     return (SharesLoadResult.partlyDropped, kept);
@@ -231,6 +247,16 @@ final class SharesStore {
     } catch (_) {
       return false;
     }
+  }
+
+  bool get held => _store.held;
+
+  Future<Map<String, List<ShareRecord>>> loadHeld({
+    required bool Function(String fingerprint) isPaired,
+    DateTime? Function(String fingerprint)? pairedAt,
+  }) async {
+    _store.held = false;
+    return (await load(isPaired: isPaired, pairedAt: pairedAt)).$2;
   }
 
   Future<void> _quarantine(String reason) async {

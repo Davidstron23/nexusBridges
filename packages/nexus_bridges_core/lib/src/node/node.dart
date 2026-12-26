@@ -1233,6 +1233,7 @@ final class NexusNode {
         if (trustSaved) {
           _decisionNotSaved = false;
           _removeNotices(NoticeKind.networkStopNotSaved);
+          await _reconcileLocked();
         }
       }
       final sharesSaved = await (_shares?.retrySave() ?? Future.value(true));
@@ -1277,6 +1278,12 @@ final class NexusNode {
     _renameTimer?.cancel();
     _renameTimer = null;
     return _exclusive(() async {
+      if (_trust case final trust? when trust.hasUnsavedChanges) {
+        await trust.retrySave();
+      }
+      if (_ignored case final ignored? when ignored.hasUnsavedChanges) {
+        await ignored.retrySave();
+      }
       await _closeResourcesLocked(sayGoodbye: true);
       if (!_states.isClosed) await _states.close();
     });
@@ -1399,11 +1406,15 @@ final class NexusNode {
     } catch (e) {
       _log('networks load failed: ${e.runtimeType}');
     }
+    final sharesFile = JsonFileStore(_fileIn(dir, 'shares.json'));
+    final notesFile = JsonFileStore(_fileIn(dir, 'peers.json'));
     PairedLoadResult? pairedResult;
     try {
       pairedResult = await paired.load();
     } catch (e) {
       _log('paired load failed: ${e.runtimeType}');
+      sharesFile.held = true;
+      notesFile.held = true;
     }
     try {
       await ignored.load();
@@ -1418,7 +1429,7 @@ final class NexusNode {
         );
     final shares = ShareService(
       store: SharesStore(
-        JsonFileStore(_fileIn(dir, 'shares.json')),
+        sharesFile,
         ownerFingerprint: identity.fingerprint,
         now: _now,
       ),
@@ -1435,6 +1446,8 @@ final class NexusNode {
           _addNotice(NoticeKind.sharesReset);
         case SharesLoadResult.partlyDropped:
           _addNotice(NoticeKind.sharesPartlyReset);
+        case SharesLoadResult.unreadable:
+          _log('shares unreadable');
         case SharesLoadResult.missing ||
             SharesLoadResult.loaded ||
             SharesLoadResult.previousIdentity:
@@ -1450,7 +1463,7 @@ final class NexusNode {
       log: _log,
     );
     final notes = PeerNotes(
-      JsonFileStore(_fileIn(dir, 'peers.json')),
+      notesFile,
       ownerFingerprint: identity.fingerprint,
       now: _now,
     );

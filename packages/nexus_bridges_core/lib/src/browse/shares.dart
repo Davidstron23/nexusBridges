@@ -271,6 +271,7 @@ final class ShareService implements ShareReader, SharedFolders {
   bool _closed = false;
   bool _unsaved = false;
   bool _removalAtRisk = false;
+  final Set<String> _forgottenHeld = {};
   int _removalGeneration = 0;
   String? _profile;
 
@@ -284,7 +285,10 @@ final class ShareService implements ShareReader, SharedFolders {
   Set<String> get knownPeers => Set.unmodifiable(_shares.keys);
 
   Future<SharesLoadResult> load() async {
-    final (result, loaded) = await _store.load(isPaired: _paired.isPaired);
+    final (result, loaded) = await _store.load(
+      isPaired: _paired.isPaired,
+      pairedAt: _pairedAt,
+    );
     _shares = {
       for (final entry in loaded.entries)
         entry.key: List.unmodifiable(entry.value),
@@ -296,6 +300,9 @@ final class ShareService implements ShareReader, SharedFolders {
     }
     return result;
   }
+
+  DateTime? _pairedAt(String fingerprint) =>
+      _paired.deviceOf(fingerprint)?.pairedAt;
 
   Map<String, DateTime> _pairedNow() => {
     for (final device in _paired.devices) device.fingerprint: device.pairedAt,
@@ -627,7 +634,8 @@ final class ShareService implements ShareReader, SharedFolders {
   Future<bool> forget(String fingerprint) {
     final current = _roots(fingerprint);
     _pending.removeWhere((_, pending) => pending.fingerprint == fingerprint);
-    if (current.isEmpty) return Future<bool>.value(true);
+    if (_store.held) _forgottenHeld.add(fingerprint);
+    if (current.isEmpty && !_store.held) return Future<bool>.value(true);
     _replaceRoots(fingerprint, const []);
     for (final root in current) {
       _availability.remove(root.id);
@@ -677,6 +685,7 @@ final class ShareService implements ShareReader, SharedFolders {
 
   Future<bool> _write() async {
     final generation = _removalGeneration;
+    if (_forgottenHeld.isNotEmpty) await _recoverHeld();
     final saved = await _store.write(_shares);
     if (saved) {
       if (_removalGeneration == generation) _removalAtRisk = false;
@@ -685,6 +694,29 @@ final class ShareService implements ShareReader, SharedFolders {
       _setUnsaved(_removalAtRisk);
     }
     return saved;
+  }
+
+  Future<void> _recoverHeld() async {
+    final loaded = await _store.loadHeld(
+      isPaired: _paired.isPaired,
+      pairedAt: _pairedAt,
+    );
+    if (_store.held) return;
+    final next = {..._shares};
+    for (final MapEntry(:key, :value) in loaded.entries) {
+      if (_forgottenHeld.contains(key)) continue;
+      final added = _roots(key);
+      next[key] = List.unmodifiable(
+        [
+          ...added,
+          for (final root in value)
+            if (!added.any((own) => samePath(own.path, root.path))) root,
+        ].take(Limits.maxSharesPerPeer),
+      );
+    }
+    _forgottenHeld.clear();
+    _shares = next;
+    _notifyChanges();
   }
 
   List<ShareRecord> _roots(String fingerprint) =>

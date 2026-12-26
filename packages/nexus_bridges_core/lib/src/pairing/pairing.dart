@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show FileSystemException;
 
 import '../identity/identity.dart';
 import '../storage/storage.dart';
@@ -166,6 +167,9 @@ final class PairedDevicesStore {
       _devices = const [];
       await _store.quarantine(_clock());
       return PairedLoadResult.quarantined;
+    } on FileSystemException {
+      _store.held = true;
+      rethrow;
     }
   }
 
@@ -411,6 +415,7 @@ final class IgnoredDevicesStore {
   final StreamController<void> _saveStatus = StreamController<void>.broadcast();
 
   List<IgnoredDevice> _devices = const [];
+  final Set<String> _unignored = {};
   bool _unsaved = false;
   Future<void> _tail = Future<void>.value();
 
@@ -437,7 +442,35 @@ final class IgnoredDevicesStore {
     } on FormatException {
       _devices = const [];
       await _store.quarantine(_clock());
+    } on FileSystemException {
+      _store.held = true;
+      rethrow;
     }
+  }
+
+  Future<void> _recoverHeld() async {
+    var stored = const <IgnoredDevice>[];
+    try {
+      final json = await _store.readVersioned(1);
+      if (json != null) stored = _parseDevices(json['devices']);
+    } on FormatException {
+      await _store.quarantine(_clock());
+    }
+    _store.held = false;
+    final merged = [
+      ..._devices,
+      for (final d in stored)
+        if (!isIgnored(d.fingerprint) &&
+            !_unignored.contains(d.fingerprint) &&
+            !_pairedCheck(d.fingerprint))
+          d,
+    ];
+    if (merged.length > maxDevices) {
+      merged.sort((a, b) => b.ignoredAt.compareTo(a.ignoredAt));
+      merged.length = maxDevices;
+    }
+    _devices = List.unmodifiable(merged);
+    _changes.add(null);
   }
 
   Future<IgnoreResult> ignore(String fingerprint, {required String name}) {
@@ -458,6 +491,7 @@ final class IgnoredDevicesStore {
       name: _clipName(name),
       ignoredAt: _clock().toUtc(),
     );
+    _unignored.remove(fingerprint);
     final list = [..._devices];
     final index = list.indexWhere((d) => d.fingerprint == fingerprint);
     if (index >= 0) {
@@ -479,6 +513,7 @@ final class IgnoredDevicesStore {
   }
 
   Future<bool> unignore(String fingerprint) {
+    _unignored.add(fingerprint);
     if (!isIgnored(fingerprint)) return Future<bool>.value(true);
     _devices = List.unmodifiable([
       for (final d in _devices)
@@ -498,6 +533,7 @@ final class IgnoredDevicesStore {
 
   Future<bool> _writeMemory() async {
     try {
+      if (_store.held) await _recoverHeld();
       await _store.write(_jsonOf(_devices));
     } on Exception {
       _setUnsaved(true);
