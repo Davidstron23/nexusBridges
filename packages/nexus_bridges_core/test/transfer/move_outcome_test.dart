@@ -98,11 +98,18 @@ void main() {
         final held = openRootSync(source);
         expect(held, isA<NodeCreated>());
         final handle = (held as NodeCreated).handle;
-        addTearDown(handle.close);
+        var open = true;
+        void release() {
+          if (!open) return;
+          open = false;
+          handle.close();
+        }
+
+        addTearDown(release);
 
         final pending = windowsFs.moveNoReplace(source, j(root, 'free'));
         await Future<void>.delayed(const Duration(milliseconds: 150));
-        handle.close();
+        release();
         final outcome = await pending;
 
         expect(outcome, MoveOutcome.moved);

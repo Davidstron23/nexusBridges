@@ -675,11 +675,21 @@ final class ReceiverStack {
     String? transfer,
     String name = 'informe.pdf',
     int size = 1536,
-  }) => post(
-    peer.identity,
-    ApiPaths.transferOffer,
-    offerBody(transfer: transfer ?? newTransferId(), name: name, size: size),
-  );
+  }) async {
+    final reply = await post(
+      peer.identity,
+      ApiPaths.transferOffer,
+      offerBody(transfer: transfer ?? newTransferId(), name: name, size: size),
+    );
+    final watch = Stopwatch()..start();
+    while (reply?.status == 202 &&
+        coordinator.busy &&
+        incoming == null &&
+        watch.elapsedMilliseconds < 500) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    return reply;
+  }
 
   Future<RawReply?> wait(Peer peer, String transfer) =>
       post(peer.identity, ApiPaths.transferWait, {'transfer': transfer});

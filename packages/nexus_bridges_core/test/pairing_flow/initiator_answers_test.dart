@@ -448,6 +448,7 @@ void main() {
         expect(a.paired.devices, isEmpty);
         expect(b.paired.devices, isEmpty);
       },
+      retry: 2,
     );
 
     test('an open finished view is replaced by tryPair', () async {

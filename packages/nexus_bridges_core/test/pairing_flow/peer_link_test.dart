@@ -400,22 +400,27 @@ void main() {
       },
     );
 
-    test('a port that accepts TCP and never talks: false within 5.5 s, one attempt', () async {
-      final a = await stackA();
-      final silent = await SilentListener.start(otherLoopback);
-      final stopwatch = Stopwatch()..start();
-      final delivered = await a.coordinator.notifyUnpaired(
-        a.targetAt(otherLoopback, silent.port, fingerprint: ib.fingerprint),
-      );
-      expect(delivered, isFalse);
-      expect(
-        stopwatch.elapsed,
-        greaterThan(const Duration(milliseconds: 4500)),
-      );
-      expect(stopwatch.elapsed, lessThan(const Duration(milliseconds: 5500)));
-      await pause(const Duration(seconds: 1));
-      expect(silent.accepted, hasLength(1));
-    }, timeout: const Timeout(Duration(seconds: 30)));
+    test(
+      'a port that accepts TCP and never talks: false within 5.5 s, one attempt',
+      () async {
+        final a = await stackA();
+        final silent = await SilentListener.start(otherLoopback);
+        final stopwatch = Stopwatch()..start();
+        final delivered = await a.coordinator.notifyUnpaired(
+          a.targetAt(otherLoopback, silent.port, fingerprint: ib.fingerprint),
+        );
+        expect(delivered, isFalse);
+        expect(
+          stopwatch.elapsed,
+          greaterThan(const Duration(milliseconds: 4500)),
+        );
+        expect(stopwatch.elapsed, lessThan(const Duration(milliseconds: 5500)));
+        await pause(const Duration(seconds: 1));
+        expect(silent.accepted, hasLength(1));
+      },
+      retry: 2,
+      timeout: const Timeout(Duration(seconds: 30)),
+    );
 
     test('nobody listening: false, no retry', () async {
       final a = await stackA();

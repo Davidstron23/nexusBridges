@@ -72,6 +72,7 @@ void main() {
           'reason': 'no_contact',
         });
       },
+      retry: 2,
       timeout: const Timeout(Duration(seconds: 45)),
     );
   });

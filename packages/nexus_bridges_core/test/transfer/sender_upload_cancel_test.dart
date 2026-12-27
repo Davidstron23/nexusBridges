@@ -121,7 +121,7 @@ void main() {
         await held.wait();
         return inner(upload);
       };
-      await sendData(a, b, 'informe.bin', randomBytes(32 * kib, 962));
+      await sendData(a, b, 'informe.bin', randomBytes(8 * mib, 962));
       await held.reached.future;
       expect(a.outgoing!.phase, OutgoingPhase.uploading);
       a.coordinator.interfacesChanged(const {});
