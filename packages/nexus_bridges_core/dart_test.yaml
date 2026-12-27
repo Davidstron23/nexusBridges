@@ -1,3 +1,4 @@
+concurrency: 16
 tags:
   slow:
   large:

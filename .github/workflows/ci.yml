@@ -34,7 +34,7 @@ jobs:
       - run: flutter pub get
 
       - name: Test nexus_bridges_core
-        run: dart test --total-shards 4 --shard-index ${{ matrix.shard }}
+        run: dart test -j 8 --total-shards 4 --shard-index ${{ matrix.shard }}
         working-directory: packages/nexus_bridges_core
 
   app:
@@ -52,7 +52,7 @@ jobs:
       - run: flutter analyze
 
       - name: Test the app
-        run: flutter test
+        run: flutter test -j 4
         working-directory: apps/nexus_bridges
 
   checks:
