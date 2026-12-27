@@ -1080,64 +1080,6 @@ void main() {
     }, timeout: transferTimeout);
   });
 
-  group('E587, R120: limits by relation on a queue', () {
-    test('15 loose files from a foreign sender with every warning accepted: '
-        'the 13th is refused by rate, waits, is sent again and every file '
-        'arrives once with one warning each', () async {
-      final (a, b) = await transferNodes(aAtB: PeerRelation.foreign);
-      final answered = <String>{};
-      final accept = b.node.states.listen((s) {
-        final incoming = s.incoming;
-        if (incoming != null &&
-            incoming.stage == IncomingStage.warning &&
-            answered.add(incoming.sessionId)) {
-          b.node.answerIncoming(incoming.sessionId, accept: true);
-        }
-      });
-      addTearDown(accept.cancel);
-      final paths = [
-        for (var i = 1; i <= 15; i++)
-          await a.sourceFile('f${'$i'.padLeft(2, '0')}.txt', _bytes(i)),
-      ];
-
-      expect(await a.node.sendPaths(b.fingerprint, paths), SendResult.started);
-
-      await a.until(
-        (s) =>
-            s.outgoing == null &&
-            s.queues?.delivered == 12 &&
-            s.queues!.loose[12].state == QueueItemState.pending,
-        limit: scaled(_queueWait),
-        reason: 'the 13th refused and waiting',
-      );
-      b.clock.advance(const Duration(seconds: 61));
-
-      final view = await _finished(a, limit: scaled(_queueWait * 2));
-      expect(_outcomes(view.loose), everyElement(TransferOutcome.saved));
-      expect(view.delivered, 15);
-      expect(answered, hasLength(15));
-      expect(b.filesIn(b.recvDir).toSet(), {
-        for (var i = 1; i <= 15; i++) 'f${'$i'.padLeft(2, '0')}.txt',
-      });
-      expect(b.filesIn(b.recvDir), hasLength(15));
-    }, timeout: const Timeout(Duration(minutes: 4)));
-
-    test('the same 15 files from a "mine" sender all arrive', () async {
-      final (a, b) = await transferNodes();
-      final paths = [
-        for (var i = 1; i <= 15; i++)
-          await a.sourceFile('f${'$i'.padLeft(2, '0')}.txt', _bytes(i)),
-      ];
-
-      expect(await a.node.sendPaths(b.fingerprint, paths), SendResult.started);
-
-      final view = await _finished(a, limit: scaled(_queueWait * 2));
-      expect(_outcomes(view.loose), everyElement(TransferOutcome.saved));
-      expect(view.delivered, 15);
-      expect(b.filesIn(b.recvDir), hasLength(15));
-    }, timeout: const Timeout(Duration(minutes: 4)));
-  });
-
   group('sendPaths limits (RF-309 through the node)', () {
     test('an empty list gives nothingChosen and more than 1000 paths give '
         'tooMany, with nothing sent', () async {

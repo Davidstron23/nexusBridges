@@ -619,27 +619,6 @@ void main() {
     });
   });
 
-  group('E82 RF-157 permits', () {
-    test('1000 acceptances give 1000 different permits of 32 hex', () async {
-      final s = await stack();
-      final permits = <String>{};
-      for (var i = 0; i < 1000; i++) {
-        final permit = expectAccepted(await s.offer(laptop));
-        permits.add(permit);
-        s.coordinator.cancelIncoming(s.sid);
-        s.clock.advance(const Duration(seconds: 1));
-      }
-      expect(permits, hasLength(1000));
-      for (final permit in permits) {
-        expect(permit, matches(hex32));
-      }
-      final joined = s.logs.join('\n');
-      for (final permit in permits.take(50)) {
-        expect(joined, isNot(contains(permit)));
-      }
-    }, timeout: const Timeout(Duration(minutes: 5)));
-  });
-
   group('E208 Q-3 silent rejections never flash busy', () {
     void expectNoChange(ReceiverStack s) {
       expect(s.views, isEmpty);

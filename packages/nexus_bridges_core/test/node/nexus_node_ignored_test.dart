@@ -5,6 +5,7 @@ import 'package:nexus_bridges_core/src/pairing_flow/pairing_flow.dart'
     show PairStart;
 import 'package:test/test.dart';
 
+import '../support/infra.dart' show withQuickScan;
 import 'two_nodes_harness.dart';
 
 File _ignoredFile(TestNode node) =>
@@ -202,7 +203,7 @@ void main() {
         (d) => d.info.fingerprint == counting.fingerprint,
       );
       for (var i = 0; i < 5 && !seesPeer(); i++) {
-        await a.inZone(() => a.node.rescan());
+        await withQuickScan(a.port, () => a.inZone(() => a.node.rescan()));
         await pause(const Duration(milliseconds: 100));
       }
       await eventually(seesPeer, reason: 'A sees the peer');

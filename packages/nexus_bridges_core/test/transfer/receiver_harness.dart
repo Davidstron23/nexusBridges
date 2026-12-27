@@ -94,6 +94,9 @@ final class TransferPlatform implements FileSystemPlatform {
   int volumeCalls = 0;
   int freeCalls = 0;
   int systemCalls = 0;
+  bool remembersDisk = false;
+  final Map<String, Future<String?>> _realPaths = {};
+  final Map<String, Future<VolumeFacts?>> _volumes = {};
 
   Future<void> _enter(String method, String path) async {
     calls.add('$method $path');
@@ -104,7 +107,9 @@ final class TransferPlatform implements FileSystemPlatform {
   @override
   Future<String?> realPath(String path) async {
     await _enter('realPath', path);
-    return realFs.realPath(path);
+    return remembersDisk
+        ? _realPaths[path] ??= realFs.realPath(path)
+        : realFs.realPath(path);
   }
 
   @override
@@ -113,7 +118,9 @@ final class TransferPlatform implements FileSystemPlatform {
     await _enter('volumeFacts', path);
     final gate = volumeGate;
     if (gate != null) await gate.future;
-    var facts = await realFs.volumeFacts(path);
+    var facts = await (remembersDisk
+        ? _volumes[path] ??= realFs.volumeFacts(path)
+        : realFs.volumeFacts(path));
     if (facts != null && noMarkSupport) {
       facts = VolumeFacts(
         volumeId: facts.volumeId,

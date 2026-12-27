@@ -254,6 +254,7 @@ void main() {
         final (a, b) = await stacks(senderAtReceiver: PeerRelation.foreign);
         final pickerFlags = <Object?>[];
         b.wrappers[ApiPaths.transferWait] = (call, inner) async {
+          a.clock.advance(const Duration(seconds: 1));
           final reply = await inner(call);
           pickerFlags.add(reply.json['picker']);
           return reply;

@@ -437,6 +437,18 @@ final class TransferNode {
     return s.lastSent!;
   }
 
+  Future<TransferResultView> sentResultOnFastClock({Duration? limit}) async {
+    final ticks = Timer.periodic(
+      const Duration(milliseconds: 100),
+      (_) => clock.advance(const Duration(seconds: 1)),
+    );
+    try {
+      return await sentResult(limit: limit);
+    } finally {
+      ticks.cancel();
+    }
+  }
+
   Future<TransferResultView> receivedResult({TransferResultView? after}) async {
     final s = await until(
       (s) =>

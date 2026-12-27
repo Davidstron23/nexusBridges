@@ -41,6 +41,15 @@ Future<IncomingTransferView> _receiving(TransferNode b) async {
   return s.incoming!;
 }
 
+Future<void> _asksAgain(TimerLog sending, int times) async {
+  final before = sending.createdBy('._consult');
+  await eventually(
+    () => sending.createdBy('._consult') >= before + times,
+    limit: scaled(transferWait),
+    reason: 'the sender asks for the end of its upload',
+  );
+}
+
 Future<Duration> _timed(Future<void> Function() action) async {
   final watch = Stopwatch()..start();
   await action();
@@ -426,7 +435,14 @@ void main() {
 
       expect(took, lessThan(Limits.transferCloseBudget));
       await _expectPortFree(b);
-      final sent = await a.sentResult(limit: const Duration(seconds: 60));
+      await eventually(
+        () => b.filesIn(b.recvDir).contains('slow.txt'),
+        limit: scaled(transferWait),
+        reason: 'the verified file saved while A still waits',
+      );
+      final sent = await a.sentResultOnFastClock(
+        limit: const Duration(seconds: 60),
+      );
       expect(sent.outcome, TransferOutcome.unconfirmed);
       expect(
         a.states.any((s) => s.lastSent?.outcome == TransferOutcome.saved),
@@ -623,7 +639,7 @@ void main() {
         reason: 'temp deleted in B',
       );
       expect(b.filesIn(b.recvDir), isEmpty);
-      final sent = await a.sentResult(limit: _lateEnd);
+      final sent = await a.sentResultOnFastClock(limit: _lateEnd);
       expect(sent.outcome.kind, isNot(TransferResultKind.saved));
     }, timeout: transferTimeout);
 
@@ -683,9 +699,14 @@ void main() {
       b.writes.delay = const Duration(milliseconds: 40);
       final path = await _bigFile(a, 'big.bin');
 
-      expect(await a.send(b, path), SendResult.started);
+      final sending = TimerLog();
+      expect(
+        await Zone.current
+            .fork(specification: sending.specification((_) {}))
+            .run(() => a.send(b, path)),
+        SendResult.started,
+      );
       await _receiving(b);
-      a.clock.followRealTime();
       b.adapters = [];
 
       expect((await b.receivedResult()).outcome, TransferOutcome.interfaceDown);
@@ -694,6 +715,13 @@ void main() {
         reason: 'temp deleted in B',
       );
       expect(b.filesIn(b.recvDir), isEmpty);
+      await _asksAgain(sending, 1);
+      a.clock.advance(
+        Limits.transferConfirmTimeout - const Duration(seconds: 1),
+      );
+      await _asksAgain(sending, 2);
+      expect(a.state.lastSent, isNull);
+      a.clock.advance(const Duration(seconds: 1));
       final sent = await a.sentResult(limit: _lateEnd);
       expect(sent.outcome.kind, isNot(TransferResultKind.saved));
     }, timeout: transferTimeout);

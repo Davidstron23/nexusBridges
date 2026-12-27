@@ -11,6 +11,8 @@ import 'package:nexus_bridges_core/src/transfer/windows_file_system.dart';
 import 'package:test/test.dart';
 import 'package:win32/win32.dart';
 
+import 'bulk_files.dart';
+
 const WindowsFileSystemPlatform fs = WindowsFileSystemPlatform();
 
 const String zoneIdentifierText = '[ZoneTransfer]\r\nZoneId=3\r\n';
@@ -571,10 +573,10 @@ void main() {
       () async {
         final dir = await tempFolder();
         final source = await tempFolder();
-        for (var n = 0; n <= 9999; n++) {
-          final name = n == 0 ? 'x.txt' : 'x ($n).txt';
-          File(join(dir.path, name)).createSync();
-        }
+        await writeTexts({
+          for (var n = 0; n <= 9999; n++)
+            join(dir.path, n == 0 ? 'x.txt' : 'x ($n).txt'): '',
+        });
         final from = await writeFile(join(source.path, 'tmp.part'), [1]);
 
         final result = await fs.moveToFreeName(from.path, dir.path, 'x.txt');

@@ -304,6 +304,20 @@ final class TestNode {
     return node.state;
   }
 
+  Future<void> statesAtRest([
+    Duration quiet = const Duration(milliseconds: 300),
+  ]) async {
+    var seen = states.length;
+    final still = Stopwatch()..start();
+    await eventually(() {
+      if (states.length != seen) {
+        seen = states.length;
+        still.reset();
+      }
+      return still.elapsed >= scaled(quiet);
+    }, reason: 'states of $deviceName at rest');
+  }
+
   DeviceEntry? entryOf(String fingerprint) {
     for (final entry in state.entries) {
       if (entry.fingerprint == fingerprint) return entry;

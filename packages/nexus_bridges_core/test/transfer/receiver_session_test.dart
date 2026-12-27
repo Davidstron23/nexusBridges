@@ -132,7 +132,7 @@ void main() {
     });
 
     test('a warning that expires does not block the device', () async {
-      final s = await stack();
+      final s = await stack(pollHold: const Duration(milliseconds: 20));
       final id = newTransferId();
       expectWaiting(await s.offer(portatil, transfer: id));
       await s.advanceWithPolls(portatil, id, const Duration(seconds: 60));
@@ -228,7 +228,7 @@ void main() {
 
   group('RF-155 the warning lasts 60 s', () {
     test('open at 59.9 s and unanswered at 60 s', () async {
-      final s = await stack();
+      final s = await stack(pollHold: const Duration(milliseconds: 20));
       final id = newTransferId();
       expectWaiting(await s.offer(portatil, transfer: id));
       await s.advanceWithPolls(
@@ -789,7 +789,7 @@ void main() {
     test(
       'a decided warning stays hidden until the reply is delivered',
       () async {
-        final s = await stack();
+        final s = await stack(pollHold: const Duration(milliseconds: 20));
         s.sampleViews();
         final id = newTransferId();
         final reply = await decide(s, portatil, id);
@@ -1457,7 +1457,7 @@ void main() {
     });
 
     test('a warning that expires at 60 s', () async {
-      final s = await stack();
+      final s = await stack(pollHold: const Duration(milliseconds: 20));
       final id = newTransferId();
       expectWaiting(await s.offer(portatil, transfer: id));
       await s.advanceWithPolls(portatil, id, Limits.transferPromptTimeout);

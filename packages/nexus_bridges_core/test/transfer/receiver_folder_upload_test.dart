@@ -13,6 +13,7 @@ import 'package:nexus_bridges_core/src/transport/transport.dart';
 import 'package:test/test.dart';
 
 import '../support/infra.dart' show scaled;
+import 'bulk_files.dart';
 import 'folder_writer_support.dart' show content;
 import 'receiver_folder_support.dart';
 import 'receiver_harness.dart';
@@ -720,9 +721,9 @@ void main() {
         'else is saved', () async {
       final s = await stack();
       Directory('${s.receiveDir}\\Proyecto').createSync();
-      for (var n = 1; n <= 9999; n++) {
-        Directory('${s.receiveDir}\\Proyecto ($n)').createSync();
-      }
+      await createFolders([
+        for (var n = 1; n <= 9999; n++) '${s.receiveDir}\\Proyecto ($n)',
+      ]);
       final (:job, :permit) = await accepted(s, entries, name: 'Proyecto');
 
       final reply = answered(await upload(s, job, permit, job.stream));
