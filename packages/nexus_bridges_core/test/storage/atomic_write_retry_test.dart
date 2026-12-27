@@ -143,8 +143,9 @@ void main() {
         throwsA(isA<FileSystemException>()),
       );
       writing.stop();
-      final rest = const Duration(seconds: 1) - lockedAt.elapsed;
-      if (rest > Duration.zero) await Future<void>.delayed(rest);
+      while (lockedAt.elapsed < const Duration(seconds: 1)) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
       await held.release();
 
       expect(

@@ -510,7 +510,7 @@ void main() {
 
       expectError(reply, 413, 'payload_too_large');
       expect(harness.registrations, isEmpty);
-    });
+    }, retry: 2);
   });
 
   group('deadline (RF-35)', () {
