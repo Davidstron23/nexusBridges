@@ -16,6 +16,7 @@ import 'package:nexus_bridges_core/src/transfer/windows_folder_io.dart';
 import 'package:test/test.dart';
 import 'package:win32/win32.dart';
 
+import '../support/infra.dart';
 import 'bulk_files.dart';
 import 'receiver_harness.dart' show realFs;
 
@@ -694,7 +695,7 @@ void main() {
         final gap = stamps[i] - stamps[i - 1];
         if (gap > worst) worst = gap;
       }
-      expect(worst, lessThan(const Duration(milliseconds: 1000)));
+      expect(worst, lessThan(scaled(const Duration(seconds: 1))));
     }, timeout: long);
 
     test('cancel() while files are being hashed ends with PlanCancelled in '
