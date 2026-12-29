@@ -4,6 +4,13 @@ All notable changes to NexusBridges are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-29
+
+### Fixed
+- When several files were sent in a row to a shared folder, one could now and then be refused while the app was still tidying up after the previous one.
+- Shared folders could be lost if the app was closed right after unpairing a device, when their file had been locked by another program at startup.
+- The check that keeps the app's own private files from being sent now treats any file it cannot read as unreadable, even if Windows gives no reason.
+
 ## [0.1.6] - 2026-12-26
 
 ### Changed
@@ -91,7 +98,8 @@ First public release, for Windows.
 - Dark interface with an animated network diagram, English and Spanish.
 - Windows installer with firewall rules limited to the local subnet.
 
-[Unreleased]: https://github.com/Davidstron23/nexusBridges/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/Davidstron23/nexusBridges/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/Davidstron23/nexusBridges/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/Davidstron23/nexusBridges/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/Davidstron23/nexusBridges/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/Davidstron23/nexusBridges/compare/v0.1.3...v0.1.4
