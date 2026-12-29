@@ -7,6 +7,7 @@ import 'package:nexus_bridges_core/src/browse/browse.dart';
 import 'package:nexus_bridges_core/src/protocol/protocol.dart' show Limits;
 import 'package:nexus_bridges_core/src/transfer/transfer.dart'
     show DestinationChanged, FreeNameMove, MovedTo, tempFolderName;
+import 'package:nexus_bridges_core/src/winio/winio.dart';
 import 'package:test/test.dart';
 
 import 'share_fs_support.dart';
@@ -42,6 +43,24 @@ Future<void> release(
   required bool saved,
 }) async {
   if (live.remove(chain)) await tree.fs.releaseChain(chain, saved: saved);
+}
+
+void Function() holdForDelete(String parentPath, String name) {
+  final parent = openFolderByPathSync(parentPath, lock: false) as FolderOpened;
+  final held = openForRenameRelativeSync(
+    parent.handle,
+    name,
+    directory: true,
+  ) as RenameSourceOpened;
+  closeHandleSync(parent.handle);
+  var open = true;
+  void close() {
+    if (open) closeHandleSync(held.handle);
+    open = false;
+  }
+
+  addTearDown(close);
+  return close;
 }
 
 Future<FreeNameMove> moveIn(
@@ -461,6 +480,38 @@ void main() {
               .toSet(),
           {'informe.txt', 'informe (1).txt'},
         );
+      });
+
+      for (final (name, newFolder) in [
+        (tempFolderName, null),
+        ('nueva', 'nueva'),
+      ]) {
+        test('a $name that the previous file is still deleting is waited '
+            'for', () async {
+          final tree = await shareTree();
+          Directory(tree.child('sub\\$name')).createSync();
+          final chain = await openedChain(tree, ['sub'], newFolder: newFolder);
+          final letGo = holdForDelete(tree.child('sub'), name);
+
+          final preparing = tree.fs.prepareChain(chain);
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          letGo();
+
+          expect(await preparing, isTrue);
+          expect(await moveIn(tree, chain, 'a'), isA<MovedTo>());
+        });
+      }
+
+      test('a temp folder that never gets free is refused in bounded '
+          'time', () async {
+        final tree = await shareTree();
+        Directory(tree.child('sub\\$tempFolderName')).createSync();
+        final chain = await openedChain(tree, ['sub']);
+        holdForDelete(tree.child('sub'), tempFolderName);
+        final watch = Stopwatch()..start();
+
+        expect(await tree.fs.prepareChain(chain), isFalse);
+        expect(watch.elapsed, lessThan(Limits.transferFolderCheckTimeout));
       });
     },
   );

@@ -29,6 +29,7 @@ const int _fileRenameInformation = 10;
 const int _fileDispositionInformation = 13;
 const int _renameHeaderBytes = 24;
 const int _statusSharingViolation = 0xC0000043;
+const int _statusDeletePending = 0xC0000056;
 const int _statusObjectNameCollision = 0xC0000035;
 const int _statusDirectoryNotEmpty = 0xC0000101;
 const int _objCaseInsensitive = 0x40;
@@ -138,7 +139,7 @@ final class FolderFacts {
   }
 }
 
-enum FolderOpenFailure { notFound, notAFolder, denied, other }
+enum FolderOpenFailure { notFound, notAFolder, denied, busy, other }
 
 sealed class FolderOpen {
   const FolderOpen();
@@ -300,6 +301,7 @@ FolderOpen openFolderRelativeSync(
       _statusObjectPathNotFound => FolderOpenFailure.notFound,
       _statusNotADirectory => FolderOpenFailure.notAFolder,
       _statusAccessDenied => FolderOpenFailure.denied,
+      _statusSharingViolation || _statusDeletePending => FolderOpenFailure.busy,
       _ => FolderOpenFailure.other,
     });
   }
