@@ -5,6 +5,8 @@ import 'dart:isolate';
 
 import 'package:test/test.dart';
 
+import '../support/infra.dart';
+
 const Timeout _childTimeout = Timeout(Duration(minutes: 6));
 
 const String _socketAccountingScript = r'''
@@ -25,10 +27,8 @@ Future<int> udpSockets() async {
       .length;
 }
 
-Future<void> main() async {
-  final probe = await ServerSocket.bind(InternetAddress.anyIPv4, 0);
-  final port = probe.port;
-  await probe.close();
+Future<void> main(List<String> args) async {
+  final port = int.parse(args.single);
   final all = await NetworkInterface.list(includeLoopback: true);
   final name = all
       .firstWhere((i) => i.addresses.any((a) => a.address == '127.0.0.1'))
@@ -117,6 +117,7 @@ void main() {
         final process = await Process.start(Platform.resolvedExecutable, [
           '--packages=${packageConfig!.toFilePath()}',
           script.path,
+          '${await pickPort(udp: [InternetAddress.anyIPv4])}',
         ]);
         addTearDown(process.kill);
         final stdoutLines = process.stdout

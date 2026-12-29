@@ -48,7 +48,6 @@ Future<void> main(List<String> args) async {
   stdout.writeln(pid);
   while (await commands.moveNext()) {
     final words = commands.current.split(' ');
-    if (words.first == 'end') break;
     final target = int.parse(words[1]);
     controls.add(register(int.parse(words[2]), long));
     if (words.first == 'abort') {
@@ -65,7 +64,6 @@ Future<void> main(List<String> args) async {
       stdout.writeln('settled $result');
     }
   }
-  await commands.cancel();
   final results = await Future.wait(controls);
   stdout.writeln('controls ${results.every((r) => r == null)}');
 }
@@ -154,7 +152,7 @@ void main() {
         expect(atTarget, 0, reason: 'attempt $attempt');
         conclusive = atReference == 1;
       }
-      process.stdin.writeln('end');
+      await process.stdin.close();
 
       expect(
         conclusive,

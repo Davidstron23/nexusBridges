@@ -883,7 +883,7 @@ void main() {
 
       expect(bench.file.existsSync(), isFalse);
       await waitFor(() => bench.file.existsSync());
-      expect(bench.file.readAsStringSync(), contains('Casa'));
+      expect(readText(bench.file), contains('Casa'));
     });
 
     test('a burst of changes is one single write', () async {

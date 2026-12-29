@@ -189,6 +189,7 @@ void main() {
     expect(watch.elapsed, lessThan(const Duration(seconds: 3)));
     expect(await nodes.tcpPortFree(b.address, b.port), isTrue);
     expect(Directory(b.recvDir).listSync(), isEmpty);
-    expect((await a.sentResult()).outcome, isNot(TransferOutcome.saved));
+    final sent = await a.sentResult(limit: const Duration(seconds: 30));
+    expect(sent.outcome, isNot(TransferOutcome.saved));
   }, timeout: _limit);
 }
