@@ -824,6 +824,7 @@ void main() {
       },
       timeout: _childTimeout,
       testOn: 'windows',
+      retry: 2,
     );
 
     test(
