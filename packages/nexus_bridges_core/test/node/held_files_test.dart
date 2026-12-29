@@ -123,6 +123,7 @@ void main() {
     await release(handle);
     await b.node.unpair(a.fingerprint);
     await b.stop();
+    expect(shares.existsSync(), isTrue);
     b.pairedFile.writeAsBytesSync(paired);
     await b.restart();
     expect(b.state.peers[a.fingerprint]!.shares, isEmpty);

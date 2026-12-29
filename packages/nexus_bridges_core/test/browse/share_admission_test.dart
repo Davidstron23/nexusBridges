@@ -971,4 +971,31 @@ void main() {
       expect(place.service.knownPeers, isEmpty);
     });
   });
+
+  test('closing right after a forget waits until the roots of the others are '
+      'back in shares.json', () async {
+    final p = await admissionPlace();
+    for (final peer in [mine, other]) {
+      final added = await p.service.addPath(
+        peer.fingerprint,
+        p.folder('for-${peer.fingerprint.substring(0, 8)}'),
+      );
+      expect((added as ShareAdded).saved, isTrue);
+    }
+    await p.service.close();
+    final held = await p.sharesFile.open(mode: FileMode.append);
+    await held.lock(FileLock.exclusive);
+    expect(await p.open(), SharesLoadResult.unreadable);
+    await held.unlock();
+    await held.close();
+    await p.paired.remove(mine.fingerprint);
+
+    unawaited(p.service.forget(mine.fingerprint));
+    await p.service.close();
+
+    expect(p.sharesFile.existsSync(), isTrue);
+    final text = p.sharesFile.readAsStringSync();
+    expect(text, contains(other.fingerprint));
+    expect(text, isNot(contains(mine.fingerprint)));
+  });
 }
