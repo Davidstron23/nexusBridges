@@ -53,6 +53,8 @@ const List<Duration> _moveWaits = [
   Duration(milliseconds: 640),
 ];
 
+const int _openRetries = 5;
+
 final class _Chain {
   final List<int> handles = [];
   final List<FolderFacts> facts = [];
@@ -468,6 +470,29 @@ final class _PrepareReply {
   final String? folderPath;
 }
 
+FolderOpen _openOrCreateSync(
+  int parent,
+  String name, {
+  bool hideIfCreated = false,
+}) {
+  var attempt = 0;
+  while (true) {
+    final opened = openFolderRelativeSync(
+      parent,
+      name,
+      lock: true,
+      create: true,
+      hideIfCreated: hideIfCreated,
+    );
+    if (opened is! FolderOpenFailed ||
+        opened.reason != FolderOpenFailure.busy ||
+        attempt >= _openRetries) {
+      return opened;
+    }
+    sleep(_moveWaits[attempt++]);
+  }
+}
+
 _PrepareReply _prepareSync(ChainHandles chain) {
   final forbidden = ForbiddenFolders(
     trees: chain.forbiddenTrees,
@@ -498,12 +523,7 @@ _PrepareReply _prepareSync(ChainHandles chain) {
 
   try {
     if (newFolder != null) {
-      final opened = openFolderRelativeSync(
-        parent,
-        newFolder,
-        lock: true,
-        create: true,
-      );
+      final opened = _openOrCreateSync(parent, newFolder);
       if (opened is! FolderOpened) return const _PrepareReply(ok: false);
       newHandle = opened.handle;
       createdNew = opened.created;
@@ -517,11 +537,9 @@ _PrepareReply _prepareSync(ChainHandles chain) {
       destinationFinal = facts.finalPath;
       newFinal = facts.finalPath;
     }
-    final incoming = openFolderRelativeSync(
+    final incoming = _openOrCreateSync(
       destination,
       tempFolderName,
-      lock: true,
-      create: true,
       hideIfCreated: true,
     );
     if (incoming is! FolderOpened) {
