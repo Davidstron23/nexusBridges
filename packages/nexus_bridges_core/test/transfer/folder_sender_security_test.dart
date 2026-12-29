@@ -542,6 +542,11 @@ void main() {
       },
     );
 
+    test('a failed open that lost its error code is still a failure', () {
+      expect(const PathIdentity.failed(0).found, isFalse);
+      expect(const PathIdentity.failed(5).error, 5);
+    });
+
     test('M5: a file that cannot be opened for a reason other than gone gives '
         'null at the first walk without retrying', () async {
       final base = await scratch('nexus_m5_ids_');

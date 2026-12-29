@@ -529,10 +529,14 @@ Set<(int, int)>? fileIdsUnder(
   return visit(folderPath) ? (ids, false) : (null, vanished);
 }
 
-final class _PathIdentity {
-  const _PathIdentity.found(this.volume, this.index, this.links) : error = 0;
+final class PathIdentity {
+  const PathIdentity.found(this.volume, this.index, this.links) : error = 0;
 
-  const _PathIdentity.failed(this.error) : volume = 0, index = 0, links = 0;
+  const PathIdentity.failed(int error)
+    : error = error == 0 ? 1 : error,
+      volume = 0,
+      index = 0,
+      links = 0;
 
   final int volume;
   final int index;
@@ -542,7 +546,7 @@ final class _PathIdentity {
   bool get found => error == 0;
 }
 
-_PathIdentity _pathIdentity(String path) {
+PathIdentity _pathIdentity(String path) {
   return using((arena) {
     final Win32Result(value: handle, error: openError) = CreateFile(
       arena.pcwstr(extendedPath(path)),
@@ -553,15 +557,15 @@ _PathIdentity _pathIdentity(String path) {
       FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
       null,
     );
-    if (!handle.isValid) return _PathIdentity.failed(openError);
+    if (!handle.isValid) return PathIdentity.failed(openError);
     try {
       final info = arena<BY_HANDLE_FILE_INFORMATION>();
       final Win32Result(value: informed, error: infoError) =
           GetFileInformationByHandle(handle, info);
       if (!informed) {
-        return _PathIdentity.failed(infoError == 0 ? 1 : infoError);
+        return PathIdentity.failed(infoError);
       }
-      return _PathIdentity.found(
+      return PathIdentity.found(
         info.ref.dwVolumeSerialNumber,
         (info.ref.nFileIndexHigh << 32) | info.ref.nFileIndexLow,
         info.ref.nNumberOfLinks,
