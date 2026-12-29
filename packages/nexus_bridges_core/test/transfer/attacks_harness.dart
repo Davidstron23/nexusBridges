@@ -439,9 +439,11 @@ Future<void> meetAll(
   List<TransferNode> nodes, {
   bool Function(TransferNode from, TransferNode to)? expectVisible,
 }) async {
-  for (final node in nodes) {
-    await node.node.rescan();
-  }
+  await withQuickScan(nodes.first.port, () async {
+    for (final node in nodes) {
+      await node.node.rescan();
+    }
+  });
   for (final from in nodes) {
     for (final to in nodes) {
       if (identical(from, to)) continue;

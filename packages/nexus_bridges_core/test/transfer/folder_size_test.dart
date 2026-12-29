@@ -8,6 +8,7 @@ import 'package:nexus_bridges_core/src/transfer/transfer.dart'
     show AbortSignal, defaultExclusions;
 import 'package:test/test.dart';
 
+import 'bulk_files.dart';
 import 'receiver_harness.dart' show realFs;
 
 Future<String> tempRoot() async {
@@ -179,11 +180,11 @@ void main() {
 
     test('an abort during the walk gives null soon', () async {
       final root = await tempRoot();
-      for (var d = 0; d < 200; d++) {
-        for (var f = 0; f < 50; f++) {
-          put('$root\\d$d\\f$f', 2);
-        }
-      }
+      await createFolders([for (var d = 0; d < 200; d++) '$root\\d$d']);
+      await writeTexts({
+        for (var d = 0; d < 200; d++)
+          for (var f = 0; f < 50; f++) '$root\\d$d\\f$f': '11',
+      });
       final full = Stopwatch()..start();
       expect(await measure(root), 20000);
       final fullTime = full.elapsed;

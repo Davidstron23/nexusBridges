@@ -118,6 +118,7 @@ void main() {
       expect(a.state.settings.exclusions, _defaults);
 
       await _settingsOf(a).delete();
+      await a.statesAtRest();
       final before = a.states.length;
       await _restore(a);
 
@@ -153,6 +154,7 @@ void main() {
       final a = await _single();
       await _add(a, 'dist');
       final saved = await _saved(a);
+      await a.statesAtRest();
       final before = a.states.length;
 
       expect(

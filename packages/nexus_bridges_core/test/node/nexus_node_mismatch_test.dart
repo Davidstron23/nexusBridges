@@ -1,9 +1,9 @@
+import 'dart:io';
+
 import 'package:nexus_bridges_core/src/node/node.dart';
 import 'package:test/test.dart';
 
 import 'two_nodes_harness.dart';
-
-const Duration _noticeGivenUp = Duration(seconds: 6);
 
 Future<(TestNode, TestNode)> _mismatched() async {
   final (a, b) = await twoNodes();
@@ -12,9 +12,21 @@ Future<(TestNode, TestNode)> _mismatched() async {
   await b.inZone(() => b.node.answerMine(a.fingerprint, mine: true));
   await a.inZone(() => a.node.answerMine(b.fingerprint, mine: false));
   await b.node.shutdown();
+  final door = await ServerSocket.bind(b.address, b.port);
+  addTearDown(door.close);
+  var knocks = 0;
+  door.listen((socket) {
+    knocks++;
+    socket.destroy();
+  });
   await a.inZone(() => a.node.unpair(b.fingerprint));
   expect(a.hasPaired(b), isFalse);
-  await pause(_noticeGivenUp);
+  await eventually(() => knocks == 1, reason: 'the notice of A tried once');
+  await eventually(
+    () => a.timers.activeBy('raw_https.dart') == 0,
+    reason: 'the notice of A given up',
+  );
+  await door.close();
   await b.restart();
   expect(await b.savedPairedFingerprints(), contains(a.fingerprint));
   return (a, b);

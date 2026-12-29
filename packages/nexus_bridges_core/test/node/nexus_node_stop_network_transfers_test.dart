@@ -126,7 +126,8 @@ Future<(TransferNode, TransferNode)> _twoInterfaces({
   required String wiredNetwork,
 }) async {
   const hosts = ['127.0.0.1', '127.0.0.5', '127.0.0.6'];
-  final port = await freeTcpPort(hosts: hosts);
+  const probed = [...hosts, '127.0.0.2'];
+  final port = await freeTcpPort(hosts: probed);
   final a = await TransferNode.create('Desk PC', hosts[0], port: port);
   final c = await TransferNode.create('Tablet', hosts[2], port: port);
   a
@@ -156,7 +157,7 @@ Future<(TransferNode, TransferNode)> _twoInterfaces({
           await node.stop();
         } catch (_) {}
       }
-      final fresh = await freeTcpPort(hosts: hosts);
+      final fresh = await freeTcpPort(hosts: probed);
       for (final node in duo) {
         node.port = fresh;
       }
@@ -169,7 +170,13 @@ Future<(TransferNode, TransferNode)> _twoInterfaces({
     () => a.logs.contains('listening on $_wired#127.0.0.5'),
     reason: 'A listening on its second interface',
   );
-  await meet(a, c);
+  final door = await ServerSocket.bind('127.0.0.2', a.port);
+  door.listen((socket) => socket.destroy());
+  try {
+    await meet(a, c);
+  } finally {
+    await door.close();
+  }
   return (a, c);
 }
 
@@ -190,7 +197,7 @@ void main() {
 
       final here = await a.receivedResult();
       expect(here.outcome, TransferOutcome.interfaceDown);
-      final there = await b.sentResult(limit: scaled(_lateEnd));
+      final there = await b.sentResultOnFastClock(limit: scaled(_lateEnd));
       expect(there.outcome, isIn(_cutReasons));
       await eventually(
         () => !a.tempLeftIn(a.recvDir),
@@ -327,10 +334,12 @@ void main() {
       expect(byes.from(a.fingerprint), 2);
       expect(a.state.paused, isTrue);
       expect(
-        await _accepts(first, a.port, InternetAddress('127.0.0.2')),
-        isFalse,
+        await Future.wait([
+          _accepts(first, a.port, InternetAddress('127.0.0.2')),
+          _accepts(second, a.port, peer),
+        ]),
+        [false, false],
       );
-      expect(await _accepts(second, a.port, peer), isFalse);
       expect(a.state.trustedNetworks, isEmpty);
     }, timeout: transferTimeout);
 

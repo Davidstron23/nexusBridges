@@ -11,6 +11,7 @@ import 'package:nexus_bridges_core/src/transfer/transfer.dart';
 import 'package:nexus_bridges_core/src/transport/transport.dart';
 import 'package:test/test.dart';
 
+import 'bulk_files.dart';
 import 'receiver_folder_support.dart';
 import 'receiver_harness.dart';
 
@@ -43,14 +44,18 @@ void main() {
 
   String subOf(ReceiverStack s) => '${s.receiveDir}\\$tempFolderName';
 
-  String leaveTree(ReceiverStack s, {required int dirs, required int files}) {
+  Future<String> leaveTree(
+    ReceiverStack s, {
+    required int dirs,
+    required int files,
+  }) async {
     final left = '${subOf(s)}\\$leftoverName';
-    for (var d = 0; d < dirs; d++) {
-      final dir = Directory('$left\\d$d')..createSync(recursive: true);
-      for (var f = 0; f < files; f++) {
-        File('${dir.path}\\f$f.txt').writeAsStringSync('x' * 20);
-      }
-    }
+    Directory(left).createSync(recursive: true);
+    await createFolders([for (var d = 0; d < dirs; d++) '$left\\d$d']);
+    await writeTexts({
+      for (var d = 0; d < dirs; d++)
+        for (var f = 0; f < files; f++) '$left\\d$d\\f$f.txt': 'x' * 20,
+    });
     return left;
   }
 
@@ -77,7 +82,7 @@ void main() {
       addTearDown(() {
         if (!gate.isCompleted) gate.complete();
       });
-      final left = leaveTree(s, dirs: 3, files: 5);
+      final left = await leaveTree(s, dirs: 3, files: 5);
 
       await saveFolder(s, laptop, 'one', 'a.txt');
       await saveFolder(s, laptop, 'two', 'b.txt');
@@ -122,7 +127,7 @@ void main() {
         'is deleted afterwards', () async {
       final s = await stack();
       s.clock.followRealTime();
-      final left = leaveTree(s, dirs: 30, files: 200);
+      final left = await leaveTree(s, dirs: 30, files: 200);
       final job = folderJob([('a.txt', smallFile)]);
 
       final permit = await s.askManifest(laptop, job.declared);

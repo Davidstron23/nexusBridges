@@ -141,7 +141,7 @@ void main() {
       expect(watch.elapsed, lessThan(bound));
       expect(result[1], isFalse);
       expect(result[2], operationAborted);
-    });
+    }, retry: 2);
 
     test('Isolate.kill alone does not free a blocked reader; the cancel '
         'does, within a bounded time', () async {

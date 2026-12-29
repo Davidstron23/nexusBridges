@@ -94,6 +94,9 @@ final class TransferPlatform implements FileSystemPlatform {
   int volumeCalls = 0;
   int freeCalls = 0;
   int systemCalls = 0;
+  bool remembersDisk = false;
+  final Map<String, Future<String?>> _realPaths = {};
+  final Map<String, Future<VolumeFacts?>> _volumes = {};
 
   Future<void> _enter(String method, String path) async {
     calls.add('$method $path');
@@ -104,7 +107,9 @@ final class TransferPlatform implements FileSystemPlatform {
   @override
   Future<String?> realPath(String path) async {
     await _enter('realPath', path);
-    return realFs.realPath(path);
+    return remembersDisk
+        ? _realPaths[path] ??= realFs.realPath(path)
+        : realFs.realPath(path);
   }
 
   @override
@@ -113,7 +118,9 @@ final class TransferPlatform implements FileSystemPlatform {
     await _enter('volumeFacts', path);
     final gate = volumeGate;
     if (gate != null) await gate.future;
-    var facts = await realFs.volumeFacts(path);
+    var facts = await (remembersDisk
+        ? _volumes[path] ??= realFs.volumeFacts(path)
+        : realFs.volumeFacts(path));
     if (facts != null && noMarkSupport) {
       facts = VolumeFacts(
         volumeId: facts.volumeId,
@@ -668,11 +675,21 @@ final class ReceiverStack {
     String? transfer,
     String name = 'informe.pdf',
     int size = 1536,
-  }) => post(
-    peer.identity,
-    ApiPaths.transferOffer,
-    offerBody(transfer: transfer ?? newTransferId(), name: name, size: size),
-  );
+  }) async {
+    final reply = await post(
+      peer.identity,
+      ApiPaths.transferOffer,
+      offerBody(transfer: transfer ?? newTransferId(), name: name, size: size),
+    );
+    final watch = Stopwatch()..start();
+    while (reply?.status == 202 &&
+        coordinator.busy &&
+        incoming == null &&
+        watch.elapsedMilliseconds < 500) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    return reply;
+  }
 
   Future<RawReply?> wait(Peer peer, String transfer) =>
       post(peer.identity, ApiPaths.transferWait, {'transfer': transfer});

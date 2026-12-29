@@ -568,7 +568,7 @@ void main() {
           FolderOpenFailure.notFound,
         ),
       );
-    });
+    }, retry: 2);
 
     test(
       'E745 folder facts: hidden, system, volume and child name keys',

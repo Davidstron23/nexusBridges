@@ -218,7 +218,57 @@ Future<void> main(List<String> args) async {
 ''' +
     _protectorSource;
 
+const String _childrenScript = '''
+import 'lock.dart' as lock;
+import 'no_data.dart' as no_data;
+import 'sockets.dart' as sockets;
+
+Future<void> main(List<String> args) => switch (args.first) {
+  'lock' => lock.main(args.sublist(1)),
+  'no_data' => no_data.main(args.sublist(1)),
+  'sockets' => sockets.main(args.sublist(1)),
+  final other => throw ArgumentError(other),
+};
+''';
+
+Future<String> _compileChildren(Directory dir) async {
+  final packageConfig = await Isolate.packageConfig;
+  if (packageConfig == null) throw StateError('no package config');
+  for (final MapEntry(:key, :value) in {
+    'lock': _lockScript,
+    'no_data': _noLocalAppDataScript,
+    'sockets': _socketsScript,
+    'children': _childrenScript,
+  }.entries) {
+    await File('${dir.path}$_sep$key.dart').writeAsString(value);
+  }
+  final kernel = '${dir.path}${_sep}children.dill';
+  final result = await Process.run(Platform.resolvedExecutable, [
+    '--packages=${packageConfig.toFilePath()}',
+    '--snapshot-kind=kernel',
+    '--snapshot=$kernel',
+    '${dir.path}${_sep}children.dart',
+  ]);
+  if (result.exitCode != 0 || !File(kernel).existsSync()) {
+    throw StateError('children not compiled: ${result.stderr}');
+  }
+  return kernel;
+}
+
 void main() {
+  late Directory childrenDir;
+  late Future<String> children;
+
+  setUpAll(() async {
+    childrenDir = await Directory.systemTemp.createTemp('nexus_node_children_');
+    children = _compileChildren(childrenDir)..ignore();
+  });
+
+  tearDownAll(() async {
+    await children.then<void>((_) {}, onError: (Object _) {});
+    await childrenDir.delete(recursive: true);
+  });
+
   late Directory root;
   late int port;
   late List<String> logs;
@@ -275,11 +325,9 @@ void main() {
   }
 
   Future<Future<void> Function()> lockInChild(File file) async {
-    final dir = await scriptDir();
-    final script = File('${dir.path}${_sep}lock_file.dart');
-    await script.writeAsString(_lockScript);
     final process = await Process.start(Platform.resolvedExecutable, [
-      script.path,
+      await children,
+      'lock',
       file.path,
     ]);
     addTearDown(() async {
@@ -300,18 +348,13 @@ void main() {
   }
 
   Future<(int, List<String>, String)> runChild(
-    String source,
+    String mode,
     List<String> args, {
     Map<String, String>? environment,
   }) async {
-    final packageConfig = await Isolate.packageConfig;
-    expect(packageConfig, isNotNull);
-    final dir = await scriptDir();
-    final script = File('${dir.path}${_sep}child.dart');
-    await script.writeAsString(source);
     final process = await Process.start(Platform.resolvedExecutable, [
-      '--packages=${packageConfig!.toFilePath()}',
-      script.path,
+      await children,
+      mode,
       ...args,
     ], environment: environment);
     addTearDown(process.kill);
@@ -423,7 +466,7 @@ void main() {
       '"data directory unavailable" and opens nothing',
       () async {
         final (code, lines, errors) = await runChild(
-          _noLocalAppDataScript,
+          'no_data',
           ['$port'],
           environment: {'LOCALAPPDATA': ''},
         );
@@ -716,7 +759,7 @@ void main() {
       () async {
         final dir = await scriptDir();
 
-        final (code, lines, errors) = await runChild(_socketsScript, [
+        final (code, lines, errors) = await runChild('sockets', [
           dir.path,
           '$port',
         ]);

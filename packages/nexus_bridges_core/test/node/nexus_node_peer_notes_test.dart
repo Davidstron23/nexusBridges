@@ -346,7 +346,7 @@ void main() {
         'alias: the bodies reach a recording peer', () async {
       final (a, peer) = await nodeWithRecorder();
       final capture = await AnnouncementCapture.of(a);
-      await a.node.rescan();
+      await withQuickScan(a.port, a.node.rescan);
       await a.until(
         (s) => a.entryOf(peer.fingerprint)?.visible == true,
         reason: 'the recording peer is visible',
@@ -354,7 +354,7 @@ void main() {
 
       a.node.setAlias(peer.fingerprint, secretAlias);
       await a.until((s) => a.entryOf(peer.fingerprint)?.alias == secretAlias);
-      await a.node.rescan();
+      await withQuickScan(a.port, a.node.rescan);
       await a.node.setDeviceName('Desk Renamed');
       await eventually(
         () => capture.namesFrom(a.fingerprint).isNotEmpty,

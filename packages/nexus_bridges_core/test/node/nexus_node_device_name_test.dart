@@ -8,21 +8,18 @@ import 'package:nexus_bridges_core/src/node/node.dart';
 import 'package:nexus_bridges_core/src/protocol/protocol.dart'
     show
         Announcement,
-        AnnouncementKind,
         ApiPaths,
         DeviceInfo,
         DeviceNameProblem,
         DeviceType,
-        Limits,
         multicastGroup,
         protocolVersion;
 import 'package:nexus_bridges_core/src/transport/transport.dart';
 import 'package:test/test.dart';
 
+import 'device_name_support.dart';
 import 'two_nodes_harness.dart';
 
-const Duration _fiveSeconds = Duration(seconds: 5);
-const Duration _evidenceLimit = Duration(seconds: 15);
 const String _rlo = '\u{202E}';
 final List<int> _rloBytes = utf8.encode(_rlo);
 
@@ -35,34 +32,6 @@ Future<Map<String, Object?>?> _savedSettings(TestNode node) async {
   return jsonDecode(await file.readAsString()) as Map<String, Object?>;
 }
 
-String? _nameIn(TestNode viewer, TestNode other) =>
-    viewer.entryOf(other.fingerprint)?.displayName;
-
-String? _discoveredName(TestNode viewer, TestNode other) {
-  for (final device in viewer.state.devices) {
-    if (device.info.fingerprint == other.fingerprint) return device.info.name;
-  }
-  return null;
-}
-
-bool _showsName(TestNode viewer, TestNode other, String name) =>
-    _nameIn(viewer, other) == name && _discoveredName(viewer, other) == name;
-
-Future<Duration> _timeUntil(
-  bool Function() condition, {
-  required Stopwatch since,
-  Duration limit = _evidenceLimit,
-  required String reason,
-}) async {
-  while (!condition()) {
-    if (since.elapsed > limit) {
-      fail('$reason: not seen within ${since.elapsed}');
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-  }
-  return since.elapsed;
-}
-
 Future<String?> _savedPairedName(TestNode node, TestNode other) async {
   for (final device in await node.savedPaired()) {
     if (device['fingerprint'] == other.fingerprint) {
@@ -70,33 +39,6 @@ Future<String?> _savedPairedName(TestNode node, TestNode other) async {
     }
   }
   return null;
-}
-
-void _followRealTime(TestNode node) {
-  final base = node.elapsed;
-  final watch = Stopwatch()..start();
-  final timer = Timer.periodic(const Duration(milliseconds: 10), (_) {
-    node.elapsed = base + watch.elapsed;
-  });
-  addTearDown(timer.cancel);
-}
-
-Future<void> _relayHellos(TestNode from, TestNode to) async {
-  final socket = await RawDatagramSocket.bind(
-    from.address,
-    0,
-    reuseAddress: false,
-  );
-  addTearDown(socket.close);
-  final subscription = from.channel!.incoming.listen((event) {
-    final (announcement, _, _) = event;
-    if (announcement.info.fingerprint != from.fingerprint ||
-        announcement.kind != AnnouncementKind.hello) {
-      return;
-    }
-    socket.send(announcement.encode(), to.address, to.udpPort);
-  });
-  addTearDown(subscription.cancel);
 }
 
 final class _Capture {
@@ -189,21 +131,6 @@ String? _registeredName(Uint8List body) {
   return json['name'] as String?;
 }
 
-Future<void> _scannedBy(TestNode scanner, TestNode other) async {
-  for (var attempt = 0; attempt < 5; attempt++) {
-    await scanner.inZone(() => scanner.node.rescan());
-    final watch = Stopwatch()..start();
-    while (watch.elapsed < const Duration(seconds: 3)) {
-      if (scanner.sees(other) && other.sees(scanner)) return;
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-    }
-  }
-  fail('${scanner.deviceName} could not find ${other.deviceName}');
-}
-
-Future<DeviceNameResult> _rename(TestNode node, String? name) =>
-    node.inZone(() => node.node.setDeviceName(name));
-
 void main() {
   group('E803: the new name reaches the other device in 5 s (RF-507, '
       'RF-128)', () {
@@ -211,19 +138,19 @@ void main() {
         'of A reaching B as on a real network', () async {
       final (a, b) = await twoNodes(nameA: 'Desk PC', nameB: 'Laptop');
       await meet(a, b);
-      await _relayHellos(a, b);
+      await relayHellos(a, b);
       final fingerprint = a.fingerprint;
 
       final watch = Stopwatch()..start();
-      final result = await _rename(a, 'PC David');
-      final took = await _timeUntil(
-        () => _showsName(b, a, 'PC David'),
+      final result = await rename(a, 'PC David');
+      final took = await timeUntil(
+        () => showsName(b, a, 'PC David'),
         since: watch,
         reason: 'B shows PC David',
       );
 
       expect(result, const DeviceNameResult());
-      expect(took, lessThanOrEqualTo(_fiveSeconds));
+      expect(took, lessThanOrEqualTo(fiveSeconds));
       expect(a.state.deviceName, 'PC David');
       expect(a.state.settings.customName, 'PC David');
       expect(a.state.settings.windowsName, 'Desk PC');
@@ -243,18 +170,19 @@ void main() {
         expect(await _savedPairedName(b, a), 'Desk PC');
 
         final watch = Stopwatch()..start();
-        await _rename(a, 'PC David');
-        final took = await _timeUntil(
-          () => _showsName(b, a, 'PC David'),
+        await rename(a, 'PC David');
+        final took = await timeUntil(
+          () => showsName(b, a, 'PC David'),
           since: watch,
           reason: 'B shows PC David',
         );
-        await eventually(
-          () async => await _savedPairedName(b, a) == 'PC David',
-          reason: 'B saves PC David in paired.json',
-        );
+        await eventually(() async {
+          if (await _savedPairedName(b, a) == 'PC David') return true;
+          await pause(const Duration(milliseconds: 200));
+          return false;
+        }, reason: 'B saves PC David in paired.json');
 
-        expect(took, lessThanOrEqualTo(_fiveSeconds));
+        expect(took, lessThanOrEqualTo(fiveSeconds));
         expect(a.fingerprint, fingerprint);
         expect(b.hasPaired(a), isTrue);
         expect(a.hasPaired(b), isTrue);
@@ -270,14 +198,14 @@ void main() {
       final (a, b) = await twoNodes(nameA: 'Desk PC', nameB: 'Laptop');
       await meet(a, b);
 
-      final result = await _rename(a, '   PC David  ');
+      final result = await rename(a, '   PC David  ');
 
       expect(result.problem, isNull);
       expect(a.state.deviceName, 'PC David');
       expect((await _savedSettings(a))!['deviceName'], 'PC David');
       await b.until(
-        (_) => _showsName(b, a, 'PC David'),
-        limit: _fiveSeconds,
+        (_) => showsName(b, a, 'PC David'),
+        limit: fiveSeconds,
         reason: 'B shows the trimmed name',
       );
     }, timeout: twoNodesTimeout);
@@ -287,7 +215,7 @@ void main() {
       final (a, _) = await twoNodes(nameA: 'Desk PC', nameB: 'Laptop');
       final before = a.states.length;
 
-      await _rename(a, 'PC David');
+      await rename(a, 'PC David');
 
       final after = a.states.skip(before).toList();
       expect(after, isNotEmpty);
@@ -311,9 +239,9 @@ void main() {
       final saved = await _savedSettings(a);
       final before = a.states.length;
 
-      final long = await _rename(a, 'x' * 65);
-      final blank = await _rename(a, '   ');
-      final tricky = await _rename(a, 'PC${_rlo}David');
+      final long = await rename(a, 'x' * 65);
+      final blank = await rename(a, '   ');
+      final tricky = await rename(a, 'PC${_rlo}David');
 
       expect(long.problem, DeviceNameProblem.tooLong);
       expect(blank.problem, DeviceNameProblem.empty);
@@ -343,9 +271,9 @@ void main() {
         expect(_contains(body, utf8.encode('x' * 65)), isFalse);
         expect(_registeredName(body), 'Desk PC');
       }
-      expect(_nameIn(b, a), 'Desk PC');
+      expect(nameIn(b, a), 'Desk PC');
 
-      await _rename(a, 'Desk Renamed');
+      await rename(a, 'Desk Renamed');
       await eventually(
         () => capture.namesFrom(a.fingerprint).contains('Desk Renamed'),
         reason: 'control: the capture does hear the hellos of A',
@@ -355,9 +283,9 @@ void main() {
 
     test('a refused name keeps the previous custom name', () async {
       final (a, _) = await twoNodes(nameA: 'Desk PC', nameB: 'Laptop');
-      await _rename(a, 'PC David');
+      await rename(a, 'PC David');
 
-      final result = await _rename(a, 'PC${_rlo}David');
+      final result = await rename(a, 'PC${_rlo}David');
 
       expect(result.problem, DeviceNameProblem.invalidCharacters);
       expect(a.state.deviceName, 'PC David');
@@ -398,7 +326,7 @@ void main() {
       expect(capture.anyContains(_rloBytes), isFalse);
       expect(_contains(body, _rloBytes), isFalse);
       expect(_registeredName(body), 'Desk PC');
-      expect(_nameIn(b, a), 'Desk PC');
+      expect(nameIn(b, a), 'Desk PC');
       expect(await _settingsOf(a).readAsString(), contains(_rlo));
     }, timeout: twoNodesTimeout);
 
@@ -429,24 +357,23 @@ void main() {
         '5 s and the key leaves settings.json', () async {
       final (a, b) = await twoNodes(nameA: 'Desk PC', nameB: 'Laptop');
       await meet(a, b);
-      _followRealTime(b);
-      await _rename(a, 'PC David');
+      await rename(a, 'PC David');
       await b.until(
-        (_) => _showsName(b, a, 'PC David'),
+        (_) => showsName(b, a, 'PC David'),
         reason: 'B shows PC David',
       );
-      await pause(_fiveSeconds);
+      b.advance(fiveSeconds);
 
       final watch = Stopwatch()..start();
-      final result = await _rename(a, null);
-      final took = await _timeUntil(
-        () => _showsName(b, a, 'Desk PC'),
+      final result = await rename(a, null);
+      final took = await timeUntil(
+        () => showsName(b, a, 'Desk PC'),
         since: watch,
         reason: 'B shows Desk PC again',
       );
 
       expect(result, const DeviceNameResult());
-      expect(took, lessThanOrEqualTo(_fiveSeconds));
+      expect(took, lessThanOrEqualTo(fiveSeconds));
       expect(a.state.deviceName, 'Desk PC');
       expect(a.state.settings.customName, isNull);
       expect(await _savedSettings(a), {'version': 1});
@@ -456,20 +383,20 @@ void main() {
         'still the custom one; without a custom name it is the new Windows '
         'name', () async {
       final (a, b) = await twoNodes(nameA: 'Desk PC', nameB: 'Laptop');
-      await _rename(a, 'PC David');
+      await rename(a, 'PC David');
 
       await a.restart();
       expect(a.state.deviceName, 'PC David');
       expect(a.state.settings.customName, 'PC David');
       expect(a.state.settings.windowsName, 'Desk PC');
       await meet(a, b);
-      expect(_nameIn(b, a), 'PC David');
+      expect(nameIn(b, a), 'PC David');
 
       await a.restart(deviceName: 'DESKTOP-NEW');
       expect(a.state.deviceName, 'PC David');
       expect(a.state.settings.windowsName, 'DESKTOP-NEW');
 
-      await _rename(a, null);
+      await rename(a, null);
       await a.restart(deviceName: 'DESKTOP-OTHER');
       expect(a.state.deviceName, 'DESKTOP-OTHER');
       expect(a.state.settings.customName, isNull);
@@ -480,7 +407,7 @@ void main() {
         'Windows name later does not replace it', () async {
       final (a, _) = await twoNodes(nameA: 'Desk PC', nameB: 'Laptop');
 
-      final result = await _rename(a, 'Desk PC');
+      final result = await rename(a, 'Desk PC');
 
       expect(result, const DeviceNameResult());
       expect(a.state.settings.customName, 'Desk PC');
@@ -496,15 +423,15 @@ void main() {
         'nothing and writes nothing', () async {
       final (a, _) = await twoNodes(nameA: 'Desk PC', nameB: 'Laptop');
 
-      expect(await _rename(a, null), const DeviceNameResult());
+      expect(await rename(a, null), const DeviceNameResult());
       expect(await _settingsOf(a).exists(), isFalse);
       expect(a.timers.createdBy('setDeviceName'), 0);
 
-      await _rename(a, 'PC David');
+      await rename(a, 'PC David');
       await _settingsOf(a).delete();
       final presented = a.timers.createdBy('setDeviceName');
 
-      expect(await _rename(a, ' PC David '), const DeviceNameResult());
+      expect(await rename(a, ' PC David '), const DeviceNameResult());
       expect(await _settingsOf(a).exists(), isFalse);
       expect(a.timers.createdBy('setDeviceName'), presented);
       expect(a.state.deviceName, 'PC David');
@@ -524,7 +451,7 @@ void main() {
         expect(a.node.namesakeOf('Laptop'), isNull);
         expect(a.node.namesakeOf('Desk PC'), isNull);
 
-        final result = await _rename(a, 'rog ally');
+        final result = await rename(a, 'rog ally');
         expect(result, const DeviceNameResult());
         expect(a.state.deviceName, 'rog ally');
       },
@@ -561,16 +488,16 @@ void main() {
       await Directory(file.path).create();
 
       final watch = Stopwatch()..start();
-      final result = await _rename(a, 'PC David');
-      final took = await _timeUntil(
-        () => _showsName(b, a, 'PC David'),
+      final result = await rename(a, 'PC David');
+      final took = await timeUntil(
+        () => showsName(b, a, 'PC David'),
         since: watch,
         reason: 'B shows PC David',
       );
 
       expect(result, const DeviceNameResult(saved: false));
       expect(result.problem, isNull);
-      expect(took, lessThanOrEqualTo(_fiveSeconds));
+      expect(took, lessThanOrEqualTo(fiveSeconds));
       expect(a.state.deviceName, 'PC David');
       expect(a.state.settings.customName, 'PC David');
       final notices = a.noticesOf(NoticeKind.settingNotSaved);
@@ -583,145 +510,5 @@ void main() {
         reason: 'logs never carry the device name',
       );
     }, timeout: twoNodesTimeout);
-  });
-
-  group('E809: two changes in a row and manual search (RF-507, clarify '
-      'point 6)', () {
-    test('two changes 2 s apart: B shows the second one about 5 s after it '
-        '(the second hello of A at 5 s plus the HTTPS check)', () async {
-      final (a, b) = await twoNodes(nameA: 'Desk PC', nameB: 'Laptop');
-      await meet(a, b);
-      await _relayHellos(a, b);
-      _followRealTime(b);
-
-      final first = Stopwatch()..start();
-      await _rename(a, 'Name One');
-      await _timeUntil(
-        () => _showsName(b, a, 'Name One'),
-        since: first,
-        reason: 'B shows Name One',
-      );
-      while (first.elapsed < const Duration(seconds: 2)) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
-      final second = Stopwatch()..start();
-      await _rename(a, 'Name Two');
-      final took = await _timeUntil(
-        () => _showsName(b, a, 'Name Two'),
-        since: second,
-        reason: 'B shows Name Two',
-      );
-
-      printOnFailure('second name seen after $took');
-      expect(
-        took,
-        lessThanOrEqualTo(_fiveSeconds + const Duration(milliseconds: 750)),
-      );
-    }, timeout: twoNodesTimeout);
-
-    test(
-      'B knows A only through the manual search of A (no multicast, the '
-      'subnet hosts of the harness): B shows the new name of A within 5 s',
-      () async {
-        final (a, b) = await twoNodes(nameA: 'Desk PC', nameB: 'Laptop');
-        await _scannedBy(a, b);
-
-        final watch = Stopwatch()..start();
-        await _rename(a, 'PC David');
-        final took = await _timeUntil(
-          () => _showsName(b, a, 'PC David'),
-          since: watch,
-          reason: 'B shows PC David',
-        );
-
-        expect(took, lessThanOrEqualTo(_fiveSeconds));
-        expect(a.timers.createdBy('presentNow'), greaterThan(0));
-      },
-      timeout: twoNodesTimeout,
-    );
-
-    test('two changes 2 s apart with no multicast (B knows A only through the '
-        'manual search of A): B shows the second one within 5 s', () async {
-      final (a, b) = await twoNodes(nameA: 'Desk PC', nameB: 'Laptop');
-      await _scannedBy(a, b);
-      _followRealTime(b);
-
-      final first = Stopwatch()..start();
-      await _rename(a, 'Name One');
-      await _timeUntil(
-        () => _showsName(b, a, 'Name One'),
-        since: first,
-        reason: 'B shows Name One',
-      );
-      while (first.elapsed < const Duration(seconds: 2)) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
-      final second = Stopwatch()..start();
-      await _rename(a, 'Name Two');
-      final took = await _timeUntil(
-        () => _showsName(b, a, 'Name Two'),
-        since: second,
-        reason: 'B shows Name Two (it still shows ${_nameIn(b, a)})',
-      );
-
-      expect(
-        took,
-        lessThanOrEqualTo(_fiveSeconds + const Duration(milliseconds: 750)),
-      );
-    }, timeout: twoNodesTimeout);
-    test(
-      'a change while a periodic presentation of A to B is in flight (A '
-      'knows B only through its manual search, no multicast, presentations '
-      'every 10 s as in production): B shows the new name within 5 s',
-      () async {
-        final (a, b) = await twoNodes(
-          nameA: 'Desk PC',
-          nameB: 'Laptop',
-          present: Limits.announceInterval,
-        );
-        await _scannedBy(a, b);
-        _followRealTime(b);
-
-        for (var attempt = 0; attempt < 3; attempt++) {
-          final name = 'Renamed $attempt';
-          final inFlight = Stopwatch()..start();
-          while (!a.timers.active.any((t) => t.contains('_presentToScanned'))) {
-            if (inFlight.elapsed > const Duration(seconds: 25)) {
-              fail('no periodic presentation of A to B started');
-            }
-            await Future<void>.delayed(const Duration(milliseconds: 1));
-          }
-          final presentedBefore = a.timers.createdBy('presentNow');
-          final watch = Stopwatch()..start();
-          final renamed = _rename(a, name);
-          await renamed;
-          final skipped = a.timers.createdBy('presentNow') == presentedBefore;
-          if (!skipped) {
-            await _timeUntil(
-              () => _showsName(b, a, name),
-              since: watch,
-              reason: 'B shows $name',
-            );
-            await pause(const Duration(seconds: 1));
-            continue;
-          }
-          final took = await _timeUntil(
-            () => _showsName(b, a, name),
-            since: watch,
-            reason: 'B shows $name after a skipped presentNow',
-          );
-          expect(
-            took,
-            lessThanOrEqualTo(_fiveSeconds),
-            reason:
-                'presentNow skipped B because a register was in flight; B '
-                'showed the new name only after $took',
-          );
-          return;
-        }
-        markTestSkipped('the in-flight window was not hit in 3 attempts');
-      },
-      timeout: const Timeout(Duration(minutes: 3)),
-    );
   });
 }

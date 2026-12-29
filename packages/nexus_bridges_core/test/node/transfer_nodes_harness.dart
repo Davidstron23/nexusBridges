@@ -437,6 +437,18 @@ final class TransferNode {
     return s.lastSent!;
   }
 
+  Future<TransferResultView> sentResultOnFastClock({Duration? limit}) async {
+    final ticks = Timer.periodic(
+      const Duration(milliseconds: 100),
+      (_) => clock.advance(const Duration(seconds: 1)),
+    );
+    try {
+      return await sentResult(limit: limit);
+    } finally {
+      ticks.cancel();
+    }
+  }
+
   Future<TransferResultView> receivedResult({TransferResultView? after}) async {
     final s = await until(
       (s) =>
@@ -513,8 +525,10 @@ Future<(TransferNode, TransferNode)> transferNodes({
 
 Future<void> meet(TransferNode a, TransferNode b) async {
   for (var attempt = 0; attempt < 5; attempt++) {
-    await a.node.rescan();
-    await b.node.rescan();
+    await withQuickScan(a.port, () async {
+      await a.node.rescan();
+      await b.node.rescan();
+    });
     final watch = Stopwatch()..start();
     while (watch.elapsed < scaled(const Duration(seconds: 3))) {
       if (a.entryOf(b.fingerprint)?.visible == true &&

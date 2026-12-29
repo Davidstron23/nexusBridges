@@ -169,6 +169,7 @@ void main() {
       final returned = startSend(a, b, source);
       await midUpload(b, gate);
       a.coordinator.cancelOutgoing();
+      await eventually(() => b.handledOn(ApiPaths.transferCancel) == 1);
       gate.open(null);
       final result = await returned.timeout(const Duration(seconds: 40));
 

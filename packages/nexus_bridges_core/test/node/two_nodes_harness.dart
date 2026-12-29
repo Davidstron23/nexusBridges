@@ -304,6 +304,20 @@ final class TestNode {
     return node.state;
   }
 
+  Future<void> statesAtRest([
+    Duration quiet = const Duration(milliseconds: 300),
+  ]) async {
+    var seen = states.length;
+    final still = Stopwatch()..start();
+    await eventually(() {
+      if (states.length != seen) {
+        seen = states.length;
+        still.reset();
+      }
+      return still.elapsed >= scaled(quiet);
+    }, reason: 'states of $deviceName at rest');
+  }
+
   DeviceEntry? entryOf(String fingerprint) {
     for (final entry in state.entries) {
       if (entry.fingerprint == fingerprint) return entry;
@@ -383,8 +397,10 @@ Future<(TestNode, TestNode)> twoNodes({
 
 Future<void> meet(TestNode a, TestNode b) async {
   for (var attempt = 0; attempt < 5; attempt++) {
-    await a.inZone(() => a.node.rescan());
-    if (!b.sees(a)) await b.inZone(() => b.node.rescan());
+    await withQuickScan(a.port, () async {
+      await a.inZone(() => a.node.rescan());
+      if (!b.sees(a)) await b.inZone(() => b.node.rescan());
+    });
     final stopwatch = Stopwatch()..start();
     while (stopwatch.elapsed < scaled(const Duration(seconds: 3))) {
       if (a.sees(b) && b.sees(a)) return;

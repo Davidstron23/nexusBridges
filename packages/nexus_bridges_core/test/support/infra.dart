@@ -91,6 +91,26 @@ Future<void> closeUdp(RawDatagramSocket socket) async {
   await closed.future.timeout(scaled(const Duration(seconds: 5)));
 }
 
+Future<T> withQuickScan<T>(int port, Future<T> Function() action) async {
+  final doors = <ServerSocket>[];
+  for (var host = 3; host <= 7; host++) {
+    try {
+      final door = await ServerSocket.bind('127.0.0.$host', port);
+      door.listen((socket) => socket.destroy());
+      doors.add(door);
+    } on SocketException {
+      continue;
+    }
+  }
+  try {
+    return await action();
+  } finally {
+    for (final door in doors) {
+      await door.close();
+    }
+  }
+}
+
 final class PortTaken implements Exception {
   PortTaken(this.message);
 

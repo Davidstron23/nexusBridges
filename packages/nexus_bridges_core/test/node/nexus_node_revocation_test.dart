@@ -11,7 +11,7 @@ import 'package:nexus_bridges_core/src/transfer/transfer.dart'
 import 'package:test/test.dart';
 import 'package:win32/win32.dart';
 
-import '../support/infra.dart' show scaled;
+import '../support/infra.dart' show scaled, withQuickScan;
 import 'guard_nodes_support.dart';
 import 'transfer_nodes_harness.dart';
 
@@ -105,7 +105,7 @@ bool leavesOut(File file, String fingerprint) =>
 Future<void> rePair(TransferNode initiator, TransferNode receiver) async {
   await eventually(
     () async {
-      await initiator.node.rescan();
+      await withQuickScan(initiator.port, initiator.node.rescan);
       final entry = initiator.entryOf(receiver.fingerprint);
       return entry != null && entry.visible && !entry.paired;
     },

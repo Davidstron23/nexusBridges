@@ -1358,7 +1358,11 @@ void main() {
       final before = treeOf(s.base);
       final pending = Pending(s.offer(laptop));
       await eventually(() => s.coordinator.busy, reason: 'offer admitted');
-      final calls = s.platform.calls.length;
+      var calls = -1;
+      while (calls != s.platform.calls.length) {
+        calls = s.platform.calls.length;
+        await settle(const Duration(milliseconds: 300));
+      }
 
       await s.coordinator.close();
       load.complete();

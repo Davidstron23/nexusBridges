@@ -16,6 +16,8 @@ import 'package:nexus_bridges_core/src/transfer/windows_folder_io.dart';
 import 'package:test/test.dart';
 import 'package:win32/win32.dart';
 
+import '../support/infra.dart';
+import 'bulk_files.dart';
 import 'receiver_harness.dart' show realFs;
 
 const String markerContent = 'content that must never leave the data folder';
@@ -41,6 +43,17 @@ void write(String path, [Object content = 'x']) {
   } else {
     File(path).writeAsStringSync('$content');
   }
+}
+
+Future<void> writeFiveThousand(String root) async {
+  await createFolders([
+    for (var folder = 0; folder < 10; folder++) '$root\\d$folder',
+  ]);
+  await writeTexts({
+    for (var folder = 0; folder < 10; folder++)
+      for (var i = 0; i < 500; i++)
+        '$root\\d$folder\\f$i.txt': 'file $folder $i',
+  });
 }
 
 void writeWithoutNormalizing(String path) {
@@ -656,12 +669,7 @@ void main() {
     test('a folder of five thousand files reports progress about every '
         '250 ms and ends with the whole manifest', () async {
       final root = await scratchRoot();
-      for (var folder = 0; folder < 10; folder++) {
-        Directory('$root\\d$folder').createSync();
-        for (var i = 0; i < 500; i++) {
-          File('$root\\d$folder\\f$i.txt').writeAsStringSync('file $folder $i');
-        }
-      }
+      await writeFiveThousand(root);
       final stamps = <Duration>[];
       final reports = <(int, int)>[];
       final clock = Stopwatch()..start();
@@ -687,18 +695,13 @@ void main() {
         final gap = stamps[i] - stamps[i - 1];
         if (gap > worst) worst = gap;
       }
-      expect(worst, lessThan(const Duration(milliseconds: 1000)));
+      expect(worst, lessThan(scaled(const Duration(seconds: 1))));
     }, timeout: long);
 
     test('cancel() while files are being hashed ends with PlanCancelled in '
         'under two seconds and leaves nothing open', () async {
       final root = await scratchRoot();
-      for (var folder = 0; folder < 10; folder++) {
-        Directory('$root\\d$folder').createSync();
-        for (var i = 0; i < 500; i++) {
-          File('$root\\d$folder\\f$i.txt').writeAsStringSync('file $folder $i');
-        }
-      }
+      await writeFiveThousand(root);
       final started = Completer<void>();
       final job = startPlan(
         root,
@@ -759,11 +762,16 @@ void main() {
         'ends the measure as partial', () async {
       final root = await scratchRoot();
       write('$root\\a.txt', 'a');
-      for (var folder = 0; folder < 20; folder++) {
-        for (var i = 0; i < 200; i++) {
-          write('$root\\node_modules\\p$folder\\f$i.js', 'js');
-        }
-      }
+      Directory('$root\\node_modules').createSync();
+      await createFolders([
+        for (var folder = 0; folder < 20; folder++)
+          '$root\\node_modules\\p$folder',
+      ]);
+      await writeTexts({
+        for (var folder = 0; folder < 20; folder++)
+          for (var i = 0; i < 200; i++)
+            '$root\\node_modules\\p$folder\\f$i.js': 'js',
+      });
       final job = startPlan(root, exclusions: ['node_modules']);
       final result = await job.result.timeout(const Duration(seconds: 60));
       expect(result, isA<PlanReady>());
