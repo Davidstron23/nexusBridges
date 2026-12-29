@@ -431,6 +431,7 @@ final class ShareService implements ShareReader, SharedFolders {
     final paired = _pairedSubscription;
     _pairedSubscription = null;
     await paired?.cancel();
+    await _tail;
     await _changes.close();
     await _saveStatus.close();
   }
